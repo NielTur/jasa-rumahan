@@ -12,8 +12,10 @@ use Illuminate\Support\Facades\DB;
 // diuji dan dijadikan cadangan demo (DECISIONS 4). Di luar APP_ENV=local dibalas 404.
 class DevPaymentService
 {
-    public function __construct(private OrderStatusService $status)
-    {
+    public function __construct(
+        private OrderStatusService $status,
+        private MatchingService $matching,
+    ) {
     }
 
     public function simulatePaid(string $orderCode): Order
@@ -23,7 +25,7 @@ class DevPaymentService
             throw new ApiException('Data tidak ditemukan.', 404);
         }
 
-        return DB::transaction(function () use ($orderCode) {
+        $order = DB::transaction(function () use ($orderCode) {
             $order = Order::where('order_code', strtoupper(trim($orderCode)))->lockForUpdate()->first();
 
             if (!$order) {
@@ -46,13 +48,17 @@ class DevPaymentService
                 'gateway_payload' => ['simulated' => true],
             ]);
 
+            // D-25: sama seperti webhook asli, pembayaran lunas memulai pencarian mitra
             return $this->status->transition(
                 $order,
-                OrderStatus::CONFIRMED,
+                OrderStatus::SEARCHING_MITRA,
                 null,
                 'Pembayaran disimulasikan (khusus dev).',
                 'system'
             );
         });
+
+        // Tawarkan ke mitra pertama di luar transaksi pembayaran (sama seperti webhook asli)
+        return $this->matching->advance($order);
     }
 }

@@ -139,15 +139,15 @@ class SlotAndCreateOrderTest extends TestCase
 
     // ---------- POST /orders ----------
 
-    public function test_guest_membuat_order_dengan_snapshot_riwayat_dan_penawaran_pertama(): void
+    public function test_guest_membuat_order_waiting_payment_dengan_snapshot_riwayat_dan_tanpa_penawaran(): void
     {
-        $mitra = $this->makeMitra('081300000011');
+        $this->makeMitra('081300000011');
 
         $res = $this->postJson('/api/orders', $this->payload())
             ->assertStatus(201)
-            ->assertJsonPath('message', 'Pesanan berhasil dibuat. Sedang mencari mitra.')
-            ->assertJsonPath('data.order_status', 'searching_mitra')
-            ->assertJsonPath('data.tracking_stage', 'searching')
+            ->assertJsonPath('message', 'Pesanan berhasil dibuat. Silakan lanjutkan pembayaran.')
+            ->assertJsonPath('data.order_status', 'waiting_payment') // D-25: bayar dulu, belum cari mitra
+            ->assertJsonPath('data.tracking_stage', 'waiting')
             ->assertJsonPath('data.customer.phone', '081355500001')
             ->assertJsonPath('data.addons.0.name', 'Pembersihan Sofa')
             ->assertJsonPath('data.addons.0.unit_price', 50000)
@@ -175,18 +175,14 @@ class SlotAndCreateOrderTest extends TestCase
             'subtotal' => 50000,
         ]);
 
-        // Riwayat: (kosong) -> pending -> searching_mitra
+        // Riwayat: (kosong) -> pending -> waiting_payment
         $riwayat = $order->statusHistories()->orderBy('id')->get()
             ->map(fn($h) => [$h->old_status, $h->new_status])->all();
-        $this->assertSame([[null, 'pending'], ['pending', 'searching_mitra']], $riwayat);
+        $this->assertSame([[null, 'pending'], ['pending', 'waiting_payment']], $riwayat);
 
-        // Matching langsung menawarkan ke mitra pertama (attempt #1)
-        $this->assertDatabaseHas('order_mitra_attempts', [
-            'order_id' => $order->id,
-            'mitra_id' => $mitra->id,
-            'attempt_number' => 1,
-            'status' => 'offered',
-        ]);
+        // D-25: belum dibayar, jadi TIDAK ada penawaran ke mitra mana pun
+        $this->assertDatabaseCount('order_mitra_attempts', 0);
+        $this->assertDatabaseCount('payments', 0);
     }
 
     public function test_customer_login_membuat_order_dengan_alamat_tersimpan_dan_role_lain_ditolak(): void

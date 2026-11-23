@@ -125,9 +125,10 @@ class AdminOrderTest extends TestCase
     public function test_detail_pesanan_menampilkan_rincian_pembayaran_dan_riwayat_status(): void
     {
         $order = $this->makeOrder(null, OrderStatus::SEARCHING_MITRA, $this->mitra);
+        // Alur D-25: mitra accept dari searching_mitra langsung ke confirmed
         app(OrderStatusService::class)->transition(
             $order,
-            OrderStatus::WAITING_PAYMENT,
+            OrderStatus::CONFIRMED,
             $this->mitra->user,
             'Mitra menerima pesanan.',
             'mitra'

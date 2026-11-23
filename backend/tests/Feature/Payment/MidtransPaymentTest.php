@@ -3,6 +3,7 @@
 namespace Tests\Feature\Payment;
 
 use App\Models\Order;
+use App\Models\OrderMitraAttempt;
 use App\Models\OrderStatusHistory;
 use App\Models\Payment;
 use App\Services\MidtransGateway;
@@ -32,9 +33,9 @@ class MidtransPaymentTest extends TestCase
         $order = $this->makeOrder(null, OrderStatus::WAITING_PAYMENT);
         OrderStatusHistory::create([
             'order_id' => $order->id,
-            'old_status' => OrderStatus::SEARCHING_MITRA,
+            'old_status' => OrderStatus::PENDING,
             'new_status' => OrderStatus::WAITING_PAYMENT,
-            'note' => 'Mitra menerima pesanan.',
+            'note' => 'Menunggu pembayaran.',
         ]);
 
         return $order;
@@ -61,6 +62,7 @@ class MidtransPaymentTest extends TestCase
 
     public function test_guest_can_create_snap_using_server_side_amount(): void
     {
+        $this->makeMitra('081300000011'); // D-28: slot dicek ulang, harus masih ada mitra eligible
         $order = $this->makeWaitingOrder();
         $gateway = Mockery::mock(MidtransGateway::class);
         $gateway->shouldReceive('createSnapTransaction')
@@ -87,8 +89,9 @@ class MidtransPaymentTest extends TestCase
         ]);
     }
 
-    public function test_valid_settlement_webhook_confirms_order_and_is_idempotent(): void
+    public function test_valid_settlement_webhook_starts_mitra_search_once_and_is_idempotent(): void
     {
+        $this->makeMitra('081300000011');
         $order = $this->makeWaitingOrder();
         $payment = Payment::create([
             'order_id' => $order->id,
@@ -102,9 +105,11 @@ class MidtransPaymentTest extends TestCase
         $this->postJson('/api/webhooks/midtrans', $payload)->assertOk();
         $this->postJson('/api/webhooks/midtrans', $payload)->assertOk();
 
+        // D-25: paid -> searching_mitra (bukan confirmed), matching jalan SEKALI walau webhook dobel
         $this->assertSame('paid', $payment->fresh()->payment_status);
-        $this->assertSame(OrderStatus::CONFIRMED, $order->fresh()->order_status);
-        $this->assertSame(1, $order->statusHistories()->where('new_status', OrderStatus::CONFIRMED)->count());
+        $this->assertSame(OrderStatus::SEARCHING_MITRA, $order->fresh()->order_status);
+        $this->assertSame(1, $order->statusHistories()->where('new_status', OrderStatus::SEARCHING_MITRA)->count());
+        $this->assertSame(1, OrderMitraAttempt::where('order_id', $order->id)->count());
     }
 
     public function test_invalid_signature_is_rejected(): void

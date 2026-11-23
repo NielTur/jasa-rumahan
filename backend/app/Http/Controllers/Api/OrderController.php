@@ -34,7 +34,7 @@ class OrderController extends Controller
 
         return ApiResponse::success(
             (new OrderResource($order))->resolve(),
-            'Pesanan berhasil dibuat. Sedang mencari mitra.',
+            'Pesanan berhasil dibuat. Silakan lanjutkan pembayaran.',
             201
         );
     }

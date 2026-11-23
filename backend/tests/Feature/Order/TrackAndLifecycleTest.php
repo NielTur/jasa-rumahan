@@ -163,20 +163,23 @@ class TrackAndLifecycleTest extends TestCase
 
         $order = $this->makeOrder(null, OrderStatus::PENDING, $mitra);
         $svc->logCreated($order);
-        $svc->transition($order, OrderStatus::SEARCHING_MITRA, null, 'Mencari mitra.', 'system');
-        $svc->transition($order, OrderStatus::WAITING_PAYMENT, $mitra->user, 'Mitra menerima pesanan.', 'mitra');
+        // Alur D-25: bayar dulu, baru cari mitra
+        $svc->transition($order, OrderStatus::WAITING_PAYMENT, null, 'Menunggu pembayaran.', 'system');
+        $svc->transition($order, OrderStatus::SEARCHING_MITRA, null, 'Pembayaran berhasil.', 'system');
+        $svc->transition($order, OrderStatus::CONFIRMED, $mitra->user, 'Mitra menerima pesanan.', 'mitra');
 
         $kode = $order->order_code;
 
         $this->getJson("/api/orders/{$kode}/status-history?phone=" . self::TELEPON)
             ->assertOk()
-            ->assertJsonCount(3, 'data')
+            ->assertJsonCount(4, 'data')
             ->assertJsonPath('data.0.old_status', null)          // klaim kontrak 10.10
             ->assertJsonPath('data.0.new_status', 'pending')
             ->assertJsonPath('data.0.note', 'Pesanan dibuat.')
             ->assertJsonPath('data.1.old_status', 'pending')
-            ->assertJsonPath('data.1.new_status', 'searching_mitra')
-            ->assertJsonPath('data.2.new_status', 'waiting_payment')
+            ->assertJsonPath('data.1.new_status', 'waiting_payment')
+            ->assertJsonPath('data.2.new_status', 'searching_mitra')
+            ->assertJsonPath('data.3.new_status', 'confirmed')
             ->assertJsonStructure(['data' => [['old_status', 'new_status', 'note', 'created_at']]]);
 
         // Telepon format +62 juga diterima
@@ -192,10 +195,11 @@ class TrackAndLifecycleTest extends TestCase
     public function test_transisi_valid_mengisi_kolom_selesai_dan_batal_serta_tracking_stage(): void
     {
         $svc = app(OrderStatusService::class);
-        $order = $this->makeOrder(); // searching_mitra
+        $order = $this->makeOrder(null, OrderStatus::PENDING); // pending
 
         $urutan = [
             OrderStatus::WAITING_PAYMENT,
+            OrderStatus::SEARCHING_MITRA,
             OrderStatus::CONFIRMED,
             OrderStatus::ON_THE_WAY,
             OrderStatus::ARRIVED,
@@ -217,7 +221,7 @@ class TrackAndLifecycleTest extends TestCase
         $riwayat = $order->statusHistories()->orderBy('id')->get();
         $this->assertSame($urutan, $riwayat->pluck('new_status')->all());
         $this->assertSame(
-            array_merge([OrderStatus::SEARCHING_MITRA], array_slice($urutan, 0, -1)),
+            array_merge([OrderStatus::PENDING], array_slice($urutan, 0, -1)),
             $riwayat->pluck('old_status')->all()
         );
 
@@ -258,8 +262,11 @@ class TrackAndLifecycleTest extends TestCase
         $kasus = [
             [OrderStatus::PENDING, OrderStatus::CONFIRMED],
             [OrderStatus::PENDING, OrderStatus::COMPLETED],
-            [OrderStatus::SEARCHING_MITRA, OrderStatus::CONFIRMED],
+            [OrderStatus::PENDING, OrderStatus::SEARCHING_MITRA],     // D-25: wajib bayar dulu
+            [OrderStatus::SEARCHING_MITRA, OrderStatus::ON_THE_WAY],
+            [OrderStatus::SEARCHING_MITRA, OrderStatus::WAITING_PAYMENT], // alur lama, tidak boleh mundur
             [OrderStatus::SEARCHING_MITRA, OrderStatus::COMPLETED],
+            [OrderStatus::WAITING_PAYMENT, OrderStatus::CONFIRMED],   // belum ada mitra, harus lewat searching_mitra
             [OrderStatus::WAITING_PAYMENT, OrderStatus::ON_THE_WAY],
             [OrderStatus::CONFIRMED, OrderStatus::ARRIVED],
             [OrderStatus::CONFIRMED, OrderStatus::COMPLETED],
@@ -288,6 +295,7 @@ class TrackAndLifecycleTest extends TestCase
         $a = $this->makeMitra('081300000011');
         $b = $this->makeMitra('081300000012');
         $order = $this->makeOrder(); // searching_mitra, belum ada penawaran
+        $this->makePaidPayment($order); // D-25: matching hanya untuk order yang sudah dibayar
 
         app(MatchingService::class)->advance($order);
 
@@ -317,6 +325,7 @@ class TrackAndLifecycleTest extends TestCase
         $this->makeMitra('081300000011');
         $this->makeMitra('081300000012'); // masih ada kandidat, tapi batas percobaan sudah habis
         $order = $this->makeOrder();
+        $this->makePaidPayment($order);
 
         app(MatchingService::class)->advance($order);
         $this->assertSame(1, OrderMitraAttempt::where('order_id', $order->id)->count());
@@ -336,6 +345,13 @@ class TrackAndLifecycleTest extends TestCase
             'old_status' => 'searching_mitra',
             'new_status' => 'cancelled',
             'note' => 'Tidak ada mitra yang menerima pesanan.',
+        ]);
+
+        // D-26: sudah dibayar tapi tidak ada mitra -> payment refund_pending, refund penuh
+        $this->assertDatabaseHas('payments', [
+            'order_id' => $order->id,
+            'payment_status' => 'refund_pending',
+            'refund_amount' => 150000,
         ]);
     }
 }

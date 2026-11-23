@@ -6,6 +6,7 @@ use App\Models\MitraAvailability;
 use App\Models\MitraProfile;
 use App\Models\Order;
 use App\Models\OrderMitraAttempt;
+use App\Models\Payment;
 use App\Models\PropertySize;
 use App\Models\Service;
 use App\Models\User;
@@ -91,11 +92,12 @@ class MitraOfferTest extends TestCase
         return Carbon::tomorrow(config('app.timezone'))->setTime(10, 0);
     }
 
-    private function makeOrder(?Carbon $jadwal = null, string $status = OrderStatus::SEARCHING_MITRA): Order
+    // D-25: order searching_mitra selalu sudah dibayar (payment 'paid'), kecuali $dibayar = false
+    private function makeOrder(?Carbon $jadwal = null, string $status = OrderStatus::SEARCHING_MITRA, bool $dibayar = true): Order
     {
         $this->urut++;
 
-        return Order::create([
+        $order = Order::create([
             'order_code' => 'JR-TEST' . str_pad((string) $this->urut, 3, '0', STR_PAD_LEFT),
             'customer_id' => null,
             'mitra_id' => null,
@@ -111,6 +113,19 @@ class MitraOfferTest extends TestCase
             'total_price' => 150000,
             'order_status' => $status,
         ]);
+
+        if ($dibayar && $status === OrderStatus::SEARCHING_MITRA) {
+            Payment::create([
+                'order_id' => $order->id,
+                'gateway' => 'midtrans',
+                'gateway_order_id' => $order->order_code . '-1',
+                'amount' => 150000,
+                'payment_status' => 'paid',
+                'paid_at' => now(),
+            ]);
+        }
+
+        return $order;
     }
 
     // $umurDetik = sudah berapa detik tawaran ini dibuat
@@ -133,7 +148,7 @@ class MitraOfferTest extends TestCase
 
     // ---------- tes ----------
 
-    public function test_accept_berhasil_menetapkan_mitra_dan_status_menunggu_bayar(): void
+    public function test_accept_berhasil_menetapkan_mitra_dan_status_confirmed(): void
     {
         $a = $this->makeMitra('081300000011');
         $order = $this->makeOrder();
@@ -142,8 +157,8 @@ class MitraOfferTest extends TestCase
         $this->loginSebagai($a);
         $this->postJson("/api/mitra/offers/{$attempt->id}/accept")
             ->assertOk()
-            ->assertJsonPath('data.order_status', 'waiting_payment')
-            ->assertJsonPath('data.tracking_stage', 'waiting')
+            ->assertJsonPath('data.order_status', 'confirmed')
+            ->assertJsonPath('data.tracking_stage', 'confirmed')
             ->assertJsonPath('data.mitra.mitra_id', $a->id)
             ->assertJsonPath('data.customer.phone', '081311111111') // terbuka setelah accept (D-12)
             ->assertJsonPath('data.service_address', 'Jl. Rahasia No. 99, Bekasi');
@@ -154,7 +169,7 @@ class MitraOfferTest extends TestCase
         $this->assertSame('accepted', $attempt->fresh()->status);
         $this->assertDatabaseHas('order_status_histories', [
             'order_id' => $order->id,
-            'new_status' => 'waiting_payment',
+            'new_status' => 'confirmed',
             'changed_by_user_id' => $a->user_id,
         ]);
     }
@@ -190,8 +205,8 @@ class MitraOfferTest extends TestCase
         $this->postJson("/api/mitra/offers/{$attempt->id}/accept")->assertOk();
         $this->postJson("/api/mitra/offers/{$attempt->id}/accept")->assertStatus(409);
 
-        // Transisi ke waiting_payment hanya tercatat sekali
-        $this->assertSame(1, $order->statusHistories()->where('new_status', 'waiting_payment')->count());
+        // Transisi ke confirmed hanya tercatat sekali
+        $this->assertSame(1, $order->statusHistories()->where('new_status', 'confirmed')->count());
     }
 
     public function test_accept_tawaran_kedaluwarsa_ditolak_409(): void
@@ -304,6 +319,23 @@ class MitraOfferTest extends TestCase
         ]);
     }
 
+    // D-25: order yang belum dibayar tidak muncul di daftar offer dan tidak bisa di-accept
+    public function test_offer_untuk_order_belum_dibayar_tidak_tampil_dan_tidak_bisa_diaccept_409(): void
+    {
+        $a = $this->makeMitra('081300000011');
+        $order = $this->makeOrder(null, OrderStatus::SEARCHING_MITRA, false); // tanpa payment paid
+        $attempt = $this->makeOffer($order, $a);
+
+        $this->loginSebagai($a);
+        $this->getJson('/api/mitra/offers')->assertOk()->assertJsonCount(0, 'data');
+        $this->postJson("/api/mitra/offers/{$attempt->id}/accept")->assertStatus(409);
+
+        $order = $order->fresh();
+        $this->assertSame(OrderStatus::SEARCHING_MITRA, $order->order_status);
+        $this->assertNull($order->mitra_id);
+        $this->assertSame('offered', $attempt->fresh()->status);
+    }
+
     public function test_reject_tanpa_kandidat_lain_membatalkan_order(): void
     {
         $a = $this->makeMitra('081300000011');
@@ -316,6 +348,13 @@ class MitraOfferTest extends TestCase
         $order = $order->fresh();
         $this->assertSame(OrderStatus::CANCELLED, $order->order_status);
         $this->assertSame('system', $order->cancelled_by);
+
+        // D-26: pembayaran sudah masuk tapi tidak ada mitra -> refund penuh menunggu Admin
+        $this->assertDatabaseHas('payments', [
+            'order_id' => $order->id,
+            'payment_status' => 'refund_pending',
+            'refund_amount' => 150000,
+        ]);
     }
 
     public function test_daftar_offer_menutup_tawaran_kedaluwarsa_dan_oper_ke_mitra_lain(): void

@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 
 // Pencarian mitra bertahap (docs desain 9.3): satu mitra per attempt, dicatat di order_mitra_attempts.
 // Batas waktu dan batas percobaan dari config/marketplace.php (B-6), bukan angka literal.
+// D-25: pencarian HANYA berjalan untuk order yang pembayarannya sudah 'paid'.
 class MatchingService
 {
     public function __construct(
@@ -43,6 +44,11 @@ class MatchingService
                     ->where('status', 'offered')
                     ->update(['status' => 'expired', 'responded_at' => now()]);
 
+                return $locked;
+            }
+
+            // D-25: order yang belum dibayar tidak boleh ditawarkan ke mitra mana pun
+            if (!$locked->payments()->where('payment_status', 'paid')->exists()) {
                 return $locked;
             }
 
@@ -85,13 +91,21 @@ class MatchingService
         });
     }
 
-    // Untuk scheduler: proses semua order yang punya offer kedaluwarsa. Mengembalikan jumlah order.
+    // Untuk scheduler: proses semua order yang punya offer kedaluwarsa, ditambah order berstatus
+    // searching_mitra (sudah dibayar) yang tidak punya offer aktif sama sekali, misalnya karena
+    // proses mati tepat setelah webhook. advance() aman dipanggil berulang. Mengembalikan jumlah order.
     public function processAllExpired(): int
     {
-        $ids = OrderMitraAttempt::where('status', 'offered')
+        $expired = OrderMitraAttempt::where('status', 'offered')
             ->where('offered_at', '<=', $this->deadline())
-            ->pluck('order_id')
-            ->unique();
+            ->pluck('order_id');
+
+        $tanpaOffer = Order::where('order_status', OrderStatus::SEARCHING_MITRA)
+            ->whereHas('payments', fn($q) => $q->where('payment_status', 'paid'))
+            ->whereNotIn('id', OrderMitraAttempt::where('status', 'offered')->select('order_id'))
+            ->pluck('id');
+
+        $ids = $expired->merge($tanpaOffer)->unique();
 
         foreach ($ids as $id) {
             $order = Order::find($id);
@@ -108,15 +122,28 @@ class MatchingService
         return now()->subSeconds((int) config('marketplace.mitra_response_seconds'));
     }
 
+    // D-26: pembayaran sudah masuk tapi tidak ada mitra. Order dibatalkan dan uang customer
+    // ditandai refund_pending (refund penuh); Admin memprosesnya manual (D-08).
+    // Dipanggil di dalam transaksi advance(), jadi urutan kunci tetap order -> payment.
     private function cancelNoMitra(Order $order): Order
     {
-        return $this->status->transition(
+        $cancelled = $this->status->transition(
             $order,
             OrderStatus::CANCELLED,
             null,
             'Tidak ada mitra yang menerima pesanan.',
             'system'
         );
+
+        $cancelled->payments()
+            ->where('payment_status', 'paid')
+            ->get()
+            ->each(fn($p) => $p->update([
+                'payment_status' => 'refund_pending',
+                'refund_amount' => $p->amount,
+            ]));
+
+        return $cancelled;
     }
 
     // D-16: mitra eligible yang belum pernah ditawari. Order aktif paling sedikit di hari itu

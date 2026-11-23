@@ -19,6 +19,8 @@ class MidtransPaymentService
         private MidtransGateway $gateway,
         private OrderStatusService $orderStatus,
         private OrderExpiryService $expiry,
+        private MatchingService $matching,
+        private SchedulingService $scheduling,
     ) {
     }
 
@@ -62,6 +64,14 @@ class MidtransPaymentService
                 }
 
                 throw new ApiException('Transaksi pembayaran sedang diproses. Coba beberapa saat lagi.', 409);
+            }
+
+            // D-28: slot tidak ditahan, jadi cek ulang sebelum customer membayar. Kalau sudah tidak
+            // ada mitra eligible, tolak SEKARANG (409) supaya customer tidak bayar lalu harus refund.
+            [$slotStart, $slotEnd] = $this->scheduling->findSlot($locked->scheduled_at)
+                ?? [$locked->scheduled_at->copy(), $locked->scheduled_at->copy()->addHours(2)];
+            if ($this->scheduling->eligibleMitraIds($locked->service, $slotStart, $slotEnd)->isEmpty()) {
+                throw new ApiException('Slot waktu pesanan ini sudah tidak tersedia. Silakan buat pesanan dengan jadwal lain.', 409);
             }
 
             $attempt = (int) $locked->payments()->where('gateway', 'midtrans')->count() + 1;
@@ -128,6 +138,9 @@ class MidtransPaymentService
     }
 
     // Webhook dan Status API memakai jalur pemrosesan yang sama.
+    // D-25: payment 'paid' memindahkan order waiting_payment -> searching_mitra, lalu matching dipicu
+    // SEKALI, hanya kalau transisi itu benar-benar terjadi di panggilan ini. Notifikasi duplikat atau
+    // terlambat melihat order sudah searching_mitra dan tidak memicu apa pun.
     public function processNotification(array $payload): void
     {
         $gatewayOrderId = (string) ($payload['order_id'] ?? '');
@@ -135,15 +148,18 @@ class MidtransPaymentService
             return;
         }
 
-        DB::transaction(function () use ($payload, $gatewayOrderId) {
-            $payment = Payment::where('gateway_order_id', $gatewayOrderId)->lockForUpdate()->first();
-            if (!$payment) {
-                return;
-            }
+        // Pencarian awal tanpa kunci hanya untuk tahu order_id-nya; data dibaca ulang setelah dikunci.
+        $found = Payment::where('gateway_order_id', $gatewayOrderId)->first();
+        if (!$found) {
+            return;
+        }
 
-            $order = Order::whereKey($payment->order_id)->lockForUpdate()->first();
-            if (!$order) {
-                return;
+        $matchOrderId = DB::transaction(function () use ($payload, $gatewayOrderId, $found) {
+            // Urutan kunci SELALU order -> payment (sama dengan expiry, cancel, dan admin) supaya tidak deadlock.
+            $order = Order::whereKey($found->order_id)->lockForUpdate()->first();
+            $payment = Payment::whereKey($found->id)->lockForUpdate()->first();
+            if (!$order || !$payment) {
+                return null;
             }
 
             $grossAmount = (string) ($payload['gross_amount'] ?? '');
@@ -155,7 +171,7 @@ class MidtransPaymentService
                 ]);
                 $payment->gateway_payload = $payload;
                 $payment->save();
-                return;
+                return null;
             }
 
             $newStatus = $this->mapStatus(
@@ -168,34 +184,47 @@ class MidtransPaymentService
             $payment->payment_method = $payload['payment_type'] ?? $payment->payment_method;
             $payment->gateway_payload = $payload;
 
-            if ($newStatus !== null && $this->canAdvance($payment->payment_status, $newStatus)) {
-                $payment->payment_status = $newStatus;
-                if ($newStatus === 'paid') {
-                    $payment->paid_at = $payment->paid_at ?? now();
-                }
-
-                // Pembayaran yang masuk setelah pesanan dibatalkan perlu ditindaklanjuti sebagai refund.
-                if ($newStatus === 'paid' && $order->order_status === OrderStatus::CANCELLED) {
-                    $payment->payment_status = 'refund_pending';
-                    $payment->refund_amount = $payment->amount;
-                }
-
-                $payment->save();
-
-                if ($payment->payment_status === 'paid' && $order->order_status === OrderStatus::WAITING_PAYMENT) {
-                    $this->orderStatus->transition(
-                        $order,
-                        OrderStatus::CONFIRMED,
-                        null,
-                        'Pembayaran Midtrans berhasil.',
-                        'system'
-                    );
-                }
-            } else {
+            if ($newStatus === null || !$this->canAdvance($payment->payment_status, $newStatus)) {
                 // Tetap simpan payload notifikasi valid walaupun statusnya duplikat/out-of-order.
                 $payment->save();
+                return null;
             }
+
+            $payment->payment_status = $newStatus;
+            if ($newStatus === 'paid') {
+                $payment->paid_at = $payment->paid_at ?? now();
+            }
+
+            // D-23/D-27: pembayaran yang masuk setelah order dibatalkan tidak mengaktifkan order lagi;
+            // ditandai refund_pending supaya Admin mengembalikan uangnya secara manual.
+            if ($newStatus === 'paid' && $order->order_status === OrderStatus::CANCELLED) {
+                $payment->payment_status = 'refund_pending';
+                $payment->refund_amount = $payment->amount;
+            }
+
+            $payment->save();
+
+            // D-25: lunas -> mulai mencari mitra (hanya dari waiting_payment)
+            if ($payment->payment_status === 'paid' && $order->order_status === OrderStatus::WAITING_PAYMENT) {
+                $this->orderStatus->transition(
+                    $order,
+                    OrderStatus::SEARCHING_MITRA,
+                    null,
+                    'Pembayaran Midtrans berhasil. Mencari mitra.',
+                    'system'
+                );
+
+                return $order->id;
+            }
+
+            return null;
         });
+
+        // Matching dipicu SETELAH transaksi pembayaran commit (advance() mengunci order sendiri).
+        // Kalau langkah ini gagal, scheduler orders:process-expired-offers menjemput order tanpa offer.
+        if ($matchOrderId !== null) {
+            $this->matching->advance(Order::findOrFail($matchOrderId));
+        }
     }
 
     public function syncFromStatusApi(Payment $payment): void

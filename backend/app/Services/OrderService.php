@@ -20,7 +20,6 @@ class OrderService
         private PricingService $pricing,
         private SchedulingService $scheduling,
         private OrderStatusService $status,
-        private MatchingService $matching,
     ) {
     }
 
@@ -115,13 +114,14 @@ class OrderService
                 }
 
                 $this->status->logCreated($order, $user);
-                $this->status->transition($order, OrderStatus::SEARCHING_MITRA, null, 'Mencari mitra.', 'system');
+                // D-25: order baru menunggu pembayaran. TIDAK ada pencarian mitra di sini;
+                // matching baru dipicu webhook/Status API Midtrans setelah payment 'paid'.
+                $this->status->transition($order, OrderStatus::WAITING_PAYMENT, null, 'Menunggu pembayaran.', 'system');
 
                 return $order->fresh();
             });
 
-            // Tawarkan ke mitra pertama (attempt #1), di luar transaksi pembuatan order
-            return $this->matching->advance($order);
+            return $order;
         } finally {
             $lock->release();
         }
