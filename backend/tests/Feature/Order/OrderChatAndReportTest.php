@@ -25,14 +25,14 @@ class OrderChatAndReportTest extends TestCase
         $this->seedFixtures();
     }
 
-    private function buatCustomer(string $phone = '081311111111'): User
+    private function buatCustomer(string $phone = '081322222222'): User
     {
         return User::create([
             'full_name' => 'Customer Uji',
             'phone' => $phone,
             'password' => Hash::make('password123'),
             'role' => 'customer',
-            'status' => 'active',
+            'account_status' => 'active',
         ]);
     }
 
@@ -51,9 +51,12 @@ class OrderChatAndReportTest extends TestCase
 
     public function test_chat_customer_login_dan_mitra_bolak_balik_berhasil(): void
     {
-        $customer = $this->buatCustomer('081311111111');
+        $customer = $this->buatCustomer('081322222222');
         $mitra = $this->makeMitra('081300000021');
-        $order = $this->makeOrder($customer, OrderStatus::CONFIRMED, $mitra);
+        $order = $this->makeOrder(null, OrderStatus::CONFIRMED, $mitra);
+        $order->customer_id = $customer->id;
+        $order->customer_phone = $customer->phone;
+        $order->save();
         $this->bayarLunas($order);
 
         $tokenCustomer = $customer->createToken('uji')->plainTextToken;
@@ -68,6 +71,9 @@ class OrderChatAndReportTest extends TestCase
             ->assertJsonPath('data.sender_role', 'customer')
             ->assertJsonPath('data.body', 'Halo Pak, bel rumah ada di sebelah kiri pagar.');
 
+        // Bersihkan cache guard Sanctum di memori proses PHPUnit sebelum ganti aktor ke mitra
+        $this->app['auth']->forgetGuards();
+
         // Mitra balas pesan
         $this->withHeader('Authorization', "Bearer $tokenMitra")
             ->postJson("/api/mitra/orders/{$order->order_code}/messages", [
@@ -75,6 +81,8 @@ class OrderChatAndReportTest extends TestCase
             ])
             ->assertStatus(201)
             ->assertJsonPath('data.sender_role', 'mitra');
+
+        $this->app['auth']->forgetGuards();
 
         // Customer membaca seluruh riwayat chat
         $this->withHeader('Authorization', "Bearer $tokenCustomer")

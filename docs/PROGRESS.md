@@ -10,7 +10,7 @@
 | Fase aktif | Alur Penuh Customer–Mitra (D-25) + Revisi Dosen (CR-17 Chat APK, CR-18 Foto Report Mitra, CR-19 Promo & Ilustrasi Eco Green) |
 | Terakhir diperbarui | 24 Nov 2026 |
 | Branch kerja | `feat/full-flow-revisi` (penyatuan `feat/admin-dashboard` `e963cc9` + `feat/flutter-unified` `b357827` + CR-17..CR-19) |
-| Selesai di sesi ini | Backend chat `order_messages` & foto report penyelesaian mitra; Redesign Eco Green 60-30-10 (`Plus Jakarta Sans` + `JetBrains Mono`), 5 ilustrasi visual layanan/promo, Carousel Promo Beranda, alur penuh Customer (pesan → bayar → chat → lihat foto report → konfirmasi selesai + lacak tamu) & Mitra (terima tawaran → berangkat → tiba → kerja → upload foto selesai + chat) + dokumen referensi pembanding |
+| Selesai di sesi ini | Backend chat `order_messages` & foto report penyelesaian mitra (`php artisan test`: **157 passed, 1294 assertions**); Redesign Eco Green 60-30-10 (`Plus Jakarta Sans` + `JetBrains Mono`), 5 ilustrasi visual layanan/promo, Carousel Promo Beranda, alur penuh Customer & Mitra (`flutter analyze`: **No issues found**, `flutter test`: semua lulus) + dokumen referensi pembanding |
 | Cara menjalankan | Backend: `php artisan migrate` lalu `php artisan serve --host=127.0.0.1 --port=8000`; Customer App: port `5001`; Mitra App: port `5002` |
 
 ## Versi terpasang (isi dari output perintah, jangan menebak)
