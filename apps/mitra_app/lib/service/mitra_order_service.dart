@@ -5,13 +5,19 @@ class MitraOrderService {
     : _apiClient = apiClient ?? ApiClient.instance;
 
   final ApiClient _apiClient;
+
   static const activeStatuses =
       'waiting_payment,confirmed,on_the_way,arrived,in_progress,mitra_completed';
+  static const historyStatuses = 'completed,cancelled';
 
-  Future<List<MitraOrder>> getOrders() async {
+  Future<List<MitraOrder>> getOrders({bool history = false}) async {
     final response = await _apiClient.get(
       '/mitra/orders',
-      queryParameters: {'status': activeStatuses, 'page': 1, 'per_page': 50},
+      queryParameters: {
+        'status': history ? historyStatuses : activeStatuses,
+        'page': 1,
+        'per_page': 50,
+      },
     );
     final data = _unwrapData(response.data);
     if (data is! List) {
@@ -29,11 +35,32 @@ class MitraOrderService {
   }
 
   Future<MitraOrder> advanceStatus(String orderCode, String action) async {
-    const allowedActions = {'depart', 'arrive', 'start', 'finish'};
+    const allowedActions = {'depart', 'arrive', 'start'};
     if (!allowedActions.contains(action)) {
       throw ArgumentError.value(action, 'action', 'Aksi status tidak dikenal.');
     }
     final response = await _apiClient.post('/mitra/orders/$orderCode/$action');
+    return MitraOrder.fromJson(_asObject(_unwrapData(response.data)));
+  }
+
+  /// CR-18: Menyelesaikan pekerjaan dengan unggahan foto bukti hasil kerja.
+  Future<MitraOrder> finishWithReport({
+    required String orderCode,
+    required List<int> photoBytes,
+    required String fileName,
+    String? completionNote,
+  }) async {
+    final cleanNote = completionNote?.trim();
+    final response = await _apiClient.postMultipart(
+      '/mitra/orders/$orderCode/finish',
+      fileBytes: photoBytes,
+      fileName: fileName,
+      fileField: 'photo',
+      fields: {
+        if (cleanNote != null && cleanNote.isNotEmpty)
+          'completion_note': cleanNote,
+      },
+    );
     return MitraOrder.fromJson(_asObject(_unwrapData(response.data)));
   }
 

@@ -5,8 +5,14 @@ namespace App\Services;
 use App\Exceptions\ApiException;
 use App\Models\MitraProfile;
 use App\Models\Order;
+use App\Support\ApiResponse;
 use App\Support\OrderStatus;
+use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 // Sisi mitra untuk pesanan yang sudah ditugaskan: daftar, detail, dan progres pengerjaan.
 // Perubahan status HANYA lewat OrderStatusService (B-4).
@@ -86,6 +92,67 @@ class MitraOrderService
         }
 
         return $this->status->transition($order, $to, $mitra->user, $note, 'mitra');
+    }
+
+    /**
+     * CR-18: Menyelesaikan pekerjaan mitra wajib disertai foto bukti pengerjaan.
+     * Transisi status dicek dulu supaya percobaan loncat langkah / dobel submit tetap dibalas 409.
+     */
+    public function finishWithReport(
+        MitraProfile $mitra,
+        string $orderCode,
+        ?UploadedFile $photo,
+        ?string $completionNote = null,
+    ): Order {
+        $order = $this->find($mitra, $orderCode);
+
+        if ($order->order_status !== OrderStatus::IN_PROGRESS) {
+            return $this->status->transition(
+                $order,
+                OrderStatus::MITRA_COMPLETED,
+                $mitra->user,
+                self::ACTIONS['finish'][1],
+                'mitra'
+            );
+        }
+
+        if (!$photo) {
+            throw new HttpResponseException(
+                ApiResponse::error('Data yang dikirim tidak valid.', 422, [
+                    'photo' => ['Foto bukti hasil pekerjaan wajib diunggah.'],
+                ])
+            );
+        }
+
+        $ext = strtolower($photo->getClientOriginalExtension() ?: $photo->extension() ?: 'jpg');
+        $filename = strtolower($order->order_code) . '-' . Str::lower(Str::random(8)) . '.' . $ext;
+        $storedPath = Storage::disk('public')->putFileAs('order-reports', $photo, $filename);
+
+        if (!$storedPath) {
+            throw new ApiException('Gagal menyimpan foto laporan pekerjaan.', 500);
+        }
+
+        $cleanNote = $completionNote !== null && trim($completionNote) !== ''
+            ? trim($completionNote)
+            : null;
+
+        return DB::transaction(function () use ($order, $mitra, $storedPath, $cleanNote) {
+            $order->completion_photo_path = $storedPath;
+            $order->completion_note = $cleanNote;
+            $order->save();
+
+            $historyNote = $cleanNote
+                ? 'Mitra menandai pekerjaan selesai beserta foto bukti: ' . $cleanNote
+                : 'Mitra menandai pekerjaan selesai beserta foto bukti.';
+
+            return $this->status->transition(
+                $order,
+                OrderStatus::MITRA_COMPLETED,
+                $mitra->user,
+                $historyNote,
+                'mitra'
+            );
+        });
     }
 
     // Mitra baru boleh berangkat kalau pembayaran terverifikasi paid (kontrak 6.1)

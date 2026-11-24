@@ -3,10 +3,14 @@ import 'package:flutter/material.dart';
 
 import '../service/mitra_order_service.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 import 'order_detail_page.dart';
 
 class OrdersPage extends StatefulWidget {
-  const OrdersPage({super.key});
+  final int refreshTick;
+
+  const OrdersPage({super.key, this.refreshTick = 0});
+
   @override
   State<OrdersPage> createState() => _OrdersPageState();
 }
@@ -14,6 +18,7 @@ class OrdersPage extends StatefulWidget {
 class _OrdersPageState extends State<OrdersPage> {
   final _service = MitraOrderService();
   List<MitraOrder> _orders = [];
+  bool _showHistory = false;
   bool _loading = true;
   String? _error;
 
@@ -23,13 +28,21 @@ class _OrdersPageState extends State<OrdersPage> {
     _loadOrders();
   }
 
+  @override
+  void didUpdateWidget(covariant OrdersPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshTick != widget.refreshTick) {
+      _loadOrders();
+    }
+  }
+
   Future<void> _loadOrders() async {
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final result = await _service.getOrders();
+      final result = await _service.getOrders(history: _showHistory);
       if (!mounted) return;
       setState(() => _orders = result);
     } catch (error) {
@@ -46,31 +59,47 @@ class _OrdersPageState extends State<OrdersPage> {
 
   String _status(String value) =>
       const {
-        'waiting_payment': 'Menunggu pembayaran',
-        'confirmed': 'Dikonfirmasi',
-        'on_the_way': 'Dalam perjalanan',
-        'arrived': 'Sudah tiba',
-        'in_progress': 'Sedang dikerjakan',
-        'mitra_completed': 'Menunggu konfirmasi customer',
+        'waiting_payment': 'Menunggu Bayar',
+        'confirmed': 'Siap Berangkat',
+        'on_the_way': 'Dalam Perjalanan',
+        'arrived': 'Tiba di Lokasi',
+        'in_progress': 'Sedang Dikerjakan',
+        'mitra_completed': 'Menunggu Konfirmasi Customer',
+        'completed': 'Selesai · Lunas',
+        'cancelled': 'Dibatalkan',
       }[value] ??
       value;
-
-  String _date(DateTime? value) {
-    if (value == null) return 'Jadwal tidak tersedia';
-    final d = value.toLocal();
-    return '${d.day}/${d.month}/${d.year} • ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
-  }
 
   @override
   Widget build(BuildContext context) => RefreshIndicator(
     onRefresh: _loadOrders,
     child: ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
       children: [
-        Text('Pesanan saya', style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 6),
-        const Text('Kelola pekerjaan yang sudah kamu terima.'),
+        Row(
+          children: [
+            ChoiceChip(
+              label: const Text('Tugas Aktif'),
+              selected: !_showHistory,
+              onSelected: (selected) {
+                if (!selected || !_showHistory) return;
+                setState(() => _showHistory = false);
+                _loadOrders();
+              },
+            ),
+            const SizedBox(width: 8),
+            ChoiceChip(
+              label: const Text('Riwayat Selesai'),
+              selected: _showHistory,
+              onSelected: (selected) {
+                if (!selected || _showHistory) return;
+                setState(() => _showHistory = true);
+                _loadOrders();
+              },
+            ),
+          ],
+        ),
         const SizedBox(height: 16),
         if (_loading && _orders.isEmpty)
           const Center(
@@ -82,27 +111,16 @@ class _OrdersPageState extends State<OrdersPage> {
         if (_error != null && _orders.isEmpty)
           _StateCard(message: _error!, onRetry: _loadOrders),
         if (!_loading && _error == null && _orders.isEmpty)
-          const _StateCard(message: 'Belum ada pesanan aktif.'),
+          _StateCard(
+            message: _showHistory
+                ? 'Belum ada riwayat pekerjaan selesai.'
+                : 'Belum ada tugas aktif.',
+          ),
         ..._orders.map(
           (order) => Card(
             margin: const EdgeInsets.only(bottom: 10),
-            child: ListTile(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 10,
-              ),
-              title: Text(
-                order.serviceName,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              subtitle: Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(
-                  '${order.orderCode}\n${_date(order.scheduledAt)}\n${_status(order.orderStatus)}',
-                ),
-              ),
-              isThreeLine: true,
-              trailing: const Icon(Icons.chevron_right_rounded),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
               onTap: () async {
                 await Navigator.push(
                   context,
@@ -112,11 +130,66 @@ class _OrdersPageState extends State<OrdersPage> {
                 );
                 if (mounted) _loadOrders();
               },
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            order.scheduledAt != null
+                                ? '#${order.orderCode} · ${AppFormatters.dateTime(order.scheduledAt!)} WIB'
+                                : '#${order.orderCode}',
+                            style: AppTheme.mono(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: AppColors.mutedStone,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${order.serviceName} · ${order.propertySizeName}',
+                            style: Theme.of(context).textTheme.labelLarge,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            order.customerName,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          AppFormatters.currency(order.totalPrice),
+                          style: AppTheme.mono(
+                            fontSize: 13,
+                            color: AppColors.forestDeep,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _status(order.orderStatus),
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: order.orderStatus == 'cancelled'
+                                ? AppColors.coralDanger
+                                : AppColors.emeraldActive,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
-        if (_error != null && _orders.isNotEmpty)
-          Text(_error!, style: const TextStyle(color: AppColors.error)),
       ],
     ),
   );
@@ -125,14 +198,20 @@ class _OrdersPageState extends State<OrdersPage> {
 class _StateCard extends StatelessWidget {
   final String message;
   final VoidCallback? onRetry;
+
   const _StateCard({required this.message, this.onRetry});
+
   @override
   Widget build(BuildContext context) => Card(
     child: Padding(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(22),
       child: Column(
         children: [
-          Text(message, textAlign: TextAlign.center),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
           if (onRetry != null)
             TextButton(onPressed: onRetry, child: const Text('Coba lagi')),
         ],

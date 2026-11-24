@@ -10,6 +10,7 @@ import 'services_page.dart';
 class MainNavigationPage extends StatefulWidget {
   final AuthUser user;
   final Future<void> Function() onLogout;
+
   const MainNavigationPage({
     super.key,
     required this.user,
@@ -22,20 +23,43 @@ class MainNavigationPage extends StatefulWidget {
 
 class _MainNavigationPageState extends State<MainNavigationPage> {
   int _selectedIndex = 0;
+  int _refreshTick = 0;
+
   static const _titles = [
-    'Beranda',
-    'Penawaran',
-    'Pesanan',
-    'Layanan',
-    'Profil',
+    'Beranda Mitra',
+    'Tawaran Masuk',
+    'Tugas Pesanan',
+    'Layanan Saya',
+    'Profil & Jadwal',
   ];
+
+  void _selectTab(int index) {
+    setState(() {
+      _selectedIndex = index;
+      _refreshTick++;
+    });
+  }
+
+  void _handleOfferAccepted() {
+    setState(() {
+      _refreshTick++;
+      _selectedIndex = 2;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final pages = [
-      DashboardPage(user: widget.user),
-      const OffersPage(),
-      const OrdersPage(),
+      DashboardPage(
+        user: widget.user,
+        refreshTick: _refreshTick,
+        onOpenOffersTab: () => _selectTab(1),
+      ),
+      OffersPage(
+        refreshTick: _refreshTick,
+        onOfferAccepted: _handleOfferAccepted,
+      ),
+      OrdersPage(refreshTick: _refreshTick),
       const ServicesPage(),
       const ProfilePage(),
     ];
@@ -55,8 +79,7 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
       body: IndexedStack(index: _selectedIndex, children: pages),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
-        onDestinationSelected: (index) =>
-            setState(() => _selectedIndex = index),
+        onDestinationSelected: _selectTab,
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.home_work_outlined),

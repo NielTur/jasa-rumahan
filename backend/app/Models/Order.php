@@ -32,6 +32,8 @@ class Order extends Model
         'cancel_reason',
         'cancelled_by',         // customer | mitra | admin | system
         'completed_at',
+        'completion_photo_path',
+        'completion_note',
     ];
 
     protected $casts = [
@@ -87,5 +89,10 @@ class Order extends Model
     public function statusHistories(): HasMany
     {
         return $this->hasMany(OrderStatusHistory::class, 'order_id');
+    }
+
+    public function messages(): HasMany
+    {
+        return $this->hasMany(OrderMessage::class, 'order_id');
     }
 }

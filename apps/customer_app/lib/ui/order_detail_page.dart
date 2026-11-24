@@ -1,9 +1,17 @@
+import 'dart:async';
+
+import 'package:core/core.dart';
 import 'package:flutter/material.dart';
 
-import '../service/order_history_service.dart';
 import '../service/customer_order_action_service.dart';
+import '../service/order_history_service.dart';
+import '../service/payment_redirect.dart';
+import '../service/payment_service.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
+import 'order_chat_page.dart';
 import 'order_tracking_page.dart';
+import 'order_tracking_sections.dart';
 
 class OrderDetailPage extends StatefulWidget {
   final String orderCode;
@@ -18,8 +26,13 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
   final OrderHistoryService _service = OrderHistoryService();
   final CustomerOrderActionService _actionService =
       CustomerOrderActionService();
+  final PaymentService _paymentService = PaymentService();
 
   Map<String, dynamic>? _order;
+
+  Timer? _livePollTimer;
+  bool _pollInProgress = false;
+  bool _paymentActionLoading = false;
   bool _loading = true;
   bool _actionLoading = false;
   String? _error;
@@ -30,11 +43,117 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
     _loadDetail();
   }
 
-  Future<void> _loadDetail() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  @override
+  void dispose() {
+    _livePollTimer?.cancel();
+    super.dispose();
+  }
+
+  bool get _isTerminalStatus {
+    final s = _order?['order_status']?.toString();
+    return s == 'completed' || s == 'cancelled';
+  }
+
+  // Polling 6 detik selama pesanan masih berjalan (F-8 & F-9).
+  void _syncLivePolling() {
+    if (_order != null && !_isTerminalStatus) {
+      _livePollTimer ??= Timer.periodic(
+        const Duration(seconds: 6),
+        (_) => _silentRefresh(),
+      );
+    } else {
+      _livePollTimer?.cancel();
+      _livePollTimer = null;
+    }
+  }
+
+  Future<void> _silentRefresh() async {
+    if (_pollInProgress || _order == null || _isTerminalStatus) return;
+    _pollInProgress = true;
+
+    try {
+      // Saat waiting_payment, panggil endpoint payment dulu agar fallback Status API Midtrans ikut jalan.
+      if (_order?['order_status'] == 'waiting_payment') {
+        await _paymentService.getStatus(widget.orderCode);
+      }
+      final fresh = await _service.getOrderDetail(widget.orderCode);
+      if (!mounted) return;
+
+      setState(() => _order = fresh);
+      _syncLivePolling();
+    } catch (_) {
+      // Abaikan kegagalan jaringan sesaat saat polling.
+    } finally {
+      _pollInProgress = false;
+    }
+  }
+
+  Future<void> _startPayment() async {
+    if (_paymentActionLoading) return;
+
+    openBlankPaymentWindow();
+    setState(() => _paymentActionLoading = true);
+
+    try {
+      final checkout = await _paymentService.createCheckout(widget.orderCode);
+
+      if (!mounted) {
+        closePaymentWindow();
+        return;
+      }
+
+      await navigatePaymentWindow(checkout.redirectUrl);
+    } catch (error) {
+      closePaymentWindow();
+      if (!mounted) return;
+
+      final msg = error is ApiException ? error.message : error.toString();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(msg), backgroundColor: AppColors.coralDanger),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _paymentActionLoading = false);
+      }
+    }
+  }
+
+  Future<void> _simulateLocalPayment() async {
+    if (_paymentActionLoading) return;
+    setState(() => _paymentActionLoading = true);
+
+    try {
+      final updated = await _paymentService.simulatePaidDev(widget.orderCode);
+      if (!mounted) return;
+
+      setState(() => _order = updated);
+      _syncLivePolling();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Pembayaran terverifikasi. Mencari mitra terdekat...'),
+        ),
+      );
+      await _loadDetail(silent: true);
+    } catch (error) {
+      if (!mounted) return;
+      final msg = error is ApiException ? error.message : error.toString();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(msg), backgroundColor: AppColors.coralDanger),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _paymentActionLoading = false);
+      }
+    }
+  }
+
+  Future<void> _loadDetail({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
 
     try {
       final result = await _service.getOrderDetail(widget.orderCode);
@@ -43,31 +162,31 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
       setState(() {
         _order = result;
         _loading = false;
+        _error = null;
       });
-    } catch (e) {
+      _syncLivePolling();
+    } catch (error) {
       if (!mounted) return;
-
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
+      if (!silent) {
+        setState(() {
+          _error = error is ApiException ? error.message : error.toString();
+          _loading = false;
+        });
+      }
     }
   }
 
-  // Status yang diizinkan backend untuk pembatalan customer.
   bool get _canCancel {
     const allowedStatuses = {
-      'searching_mitra',
       'waiting_payment',
+      'searching_mitra',
       'confirmed',
       'on_the_way',
       'arrived',
     };
-
     return allowedStatuses.contains(_order?['order_status']?.toString());
   }
 
-  // Konfirmasi hanya tersedia setelah mitra menyelesaikan pekerjaan.
   bool get _canConfirmCompletion {
     return _order?['order_status'] == 'mitra_completed';
   }
@@ -88,21 +207,16 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
             children: [
               Text(
                 isPaid
-                    ? 'Pesanan akan dibatalkan. Pembayaran yang sudah '
-                          'berhasil akan ditandai menunggu refund dan '
-                          'diproses admin secara manual.'
-                    : 'Apakah kamu yakin ingin membatalkan pesanan ini?',
+                    ? 'Pembayaran yang sudah lunas akan masuk antrean refund admin.'
+                    : 'Yakin ingin membatalkan pesanan ini?',
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
               TextField(
                 controller: controller,
                 maxLength: 255,
-                maxLines: 3,
+                maxLines: 2,
                 decoration: const InputDecoration(
                   labelText: 'Alasan pembatalan (opsional)',
-                  hintText: 'Tuliskan alasan pembatalan...',
-                  border: OutlineInputBorder(),
-                  alignLabelWithHint: true,
                 ),
               ),
             ],
@@ -116,10 +230,9 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.coralDanger,
               ),
-              onPressed: () {
-                Navigator.pop(dialogContext, controller.text.trim());
-              },
-              child: const Text('Batalkan Pesanan'),
+              onPressed: () =>
+                  Navigator.pop(dialogContext, controller.text.trim()),
+              child: const Text('Batalkan'),
             ),
           ],
         );
@@ -127,7 +240,6 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
     );
 
     controller.dispose();
-
     if (reason == null || !mounted) return;
 
     await _runOrderAction(
@@ -144,16 +256,14 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('Konfirmasi Penyelesaian'),
+          title: const Text('Konfirmasi Pekerjaan Selesai'),
           content: const Text(
-            'Apakah kamu yakin pekerjaan sudah selesai '
-            'dan hasilnya sesuai? Tindakan ini akan '
-            'menyelesaikan pesanan.',
+            'Pastikan Anda sudah memeriksa foto bukti hasil kerja mitra.',
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Periksa Lagi'),
+              child: const Text('Cek Lagi'),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(dialogContext, true),
@@ -169,7 +279,7 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
     await _runOrderAction(
       action: () =>
           _actionService.confirmCompletion(orderCode: widget.orderCode),
-      successMessage: 'Pesanan berhasil dikonfirmasi selesai.',
+      successMessage: 'Terima kasih! Pesanan resmi selesai.',
     );
   }
 
@@ -178,29 +288,23 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
     required String successMessage,
   }) async {
     if (_actionLoading) return;
-
     setState(() => _actionLoading = true);
 
     try {
       final updatedOrder = await action();
-
       if (!mounted) return;
 
       setState(() => _order = updatedOrder);
-
+      _syncLivePolling();
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(successMessage)));
-
-      await _loadDetail();
+      await _loadDetail(silent: true);
     } catch (error) {
       if (!mounted) return;
-
+      final msg = error is ApiException ? error.message : error.toString();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(error.toString()),
-          backgroundColor: AppColors.coralDanger,
-        ),
+        SnackBar(content: Text(msg), backgroundColor: AppColors.coralDanger),
       );
     } finally {
       if (mounted) {
@@ -209,63 +313,49 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
     }
   }
 
-  Widget _buildOrderActions() {
-    if (!_canCancel && !_canConfirmCompletion) {
-      return const SizedBox.shrink();
-    }
-
-    return Card(
-      color: Colors.white,
-      elevation: 0,
-      margin: const EdgeInsets.only(bottom: 14),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: AppColors.borderHairline),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (_canConfirmCompletion) ...[
-              const Text(
-                'Pekerjaan telah ditandai selesai oleh mitra. '
-                'Periksa hasil pekerjaan sebelum melakukan konfirmasi.',
-                style: TextStyle(color: AppColors.mutedStone),
+  void _openReportPhotoZoom(String photoUrl, String? note) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.all(16),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Foto Hasil Pekerjaan Mitra',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
               ),
-              const SizedBox(height: 14),
-              FilledButton.icon(
-                onPressed: _actionLoading ? null : _confirmCompletion,
-                icon: const Icon(Icons.check_circle_outline),
-                label: const Text('Konfirmasi Selesai'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.forestDeep,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 15),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: InteractiveViewer(
+                  child: Image.network(
+                    photoUrl,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) => const SizedBox(
+                      height: 200,
+                      child: Center(child: Text('Gagal memuat foto.')),
+                    ),
+                  ),
                 ),
               ),
-            ] else if (_canCancel) ...[
-              const Text(
-                'Kamu masih dapat membatalkan pesanan ini.',
-                style: TextStyle(color: AppColors.mutedStone),
-              ),
-              const SizedBox(height: 14),
-              OutlinedButton.icon(
-                onPressed: _actionLoading ? null : _cancelOrder,
-                icon: const Icon(Icons.cancel_outlined),
-                label: const Text('Batalkan Pesanan'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.coralDanger,
-                  side: const BorderSide(color: AppColors.coralDanger),
-                  padding: const EdgeInsets.symmetric(vertical: 15),
-                ),
-              ),
+              if (note != null && note.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(note, style: Theme.of(context).textTheme.bodyMedium),
+              ],
             ],
-            if (_actionLoading) ...[
-              const SizedBox(height: 12),
-              const Center(child: CircularProgressIndicator()),
-            ],
-          ],
+          ),
         ),
       ),
     );
@@ -277,8 +367,13 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
       backgroundColor: AppColors.canvasCream,
       appBar: AppBar(
         title: const Text('Detail Pesanan'),
-        backgroundColor: AppColors.canvasCream,
-        foregroundColor: AppColors.forestDeep,
+        actions: [
+          IconButton(
+            onPressed: _loading ? null : () => _loadDetail(),
+            icon: const Icon(Icons.refresh_rounded),
+            tooltip: 'Muat ulang',
+          ),
+        ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -295,10 +390,10 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.error_outline, size: 48),
+            const Icon(Icons.error_outline, size: 44),
             const SizedBox(height: 12),
             Text(_error!, textAlign: TextAlign.center),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             FilledButton(
               onPressed: _loadDetail,
               child: const Text('Coba Lagi'),
@@ -311,150 +406,506 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
 
   Widget _buildDetail() {
     final order = _order!;
-    final customer = _map(order['customer']);
+    final status = order['order_status']?.toString() ?? '-';
     final service = _map(order['service']);
     final property = _map(order['property_size']);
     final pricing = _map(order['pricing']);
     final mitra = _map(order['mitra']);
     final payment = _map(order['payment']);
+    final report = _map(order['completion_report']);
     final addons = order['addons'] is List ? order['addons'] as List : [];
+    final scheduledAt = DateTime.tryParse(
+      order['scheduled_at']?.toString() ?? '',
+    );
 
     return RefreshIndicator(
       onRefresh: _loadDetail,
       child: ListView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
         children: [
-          _section('Informasi Pesanan', [
-            _row('Kode Pesanan', _text(order['order_code'])),
-            _row('Status', _status(order['order_status'])),
-            _row('Layanan', _text(service['service_name'])),
-            _row('Tipe Properti', _text(property['size_name'])),
-            _row('Jadwal', _date(order['scheduled_at'])),
-            _row('Durasi', '${order['duration_minutes'] ?? '-'} menit'),
-          ]),
-          _section('Informasi Customer', [
-            _row('Nama', _text(customer['name'])),
-            _row('Nomor HP', _text(customer['phone'])),
-            _row('Alamat', _text(order['service_address'])),
-            _row('Catatan Alamat', _text(order['address_notes'])),
-            _row('Catatan Pesanan', _text(order['customer_note'])),
-          ]),
-          _section('Layanan Tambahan', [
-            if (addons.isEmpty)
-              const Text('Tidak ada layanan tambahan.')
-            else
-              ...addons.map((item) {
-                final addon = _map(item);
-                return _row(
-                  '${_text(addon['name'])} x${addon['quantity'] ?? 1}',
-                  _rupiah(addon['subtotal']),
-                );
-              }),
-          ]),
-          _section('Rincian Harga', [
-            _row('Harga Layanan', _rupiah(pricing['service_price'])),
-            _row('Total Tambahan', _rupiah(pricing['addons_total'])),
-            const Divider(),
-            _row(
-              'Total Pembayaran',
-              _rupiah(pricing['total_price']),
-              bold: true,
-            ),
-          ]),
-          _section('Informasi Mitra', [
-            _row('Nama Mitra', _text(mitra['full_name'])),
-            _row('Nomor HP', _text(mitra['phone'])),
-          ]),
-          _section('Informasi Pembayaran', [
-            _row('Status', _text(payment['payment_status'])),
-            _row('Metode', _text(payment['payment_method'])),
-            _row('Jumlah', _rupiah(payment['amount'])),
-            _row('Batas Pembayaran', _date(payment['expired_at'])),
-          ]),
-          const SizedBox(height: 4),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) =>
-                        OrderTrackingPage(orderCode: widget.orderCode),
+          // Header kode pesanan + tahap progres visual
+          TrackingProgress(status: status),
+          const SizedBox(height: 14),
+
+          // Aksi utama sesuai tahap pesanan (zona mudah dijangkau)
+          _buildPaymentAction(status, payment),
+          if (report.isNotEmpty) _buildCompletionReportCard(report),
+          if (_canConfirmCompletion) _buildConfirmCompletionCard(),
+
+          // Kartu Mitra + Tombol Chat di Aplikasi (Revisi Dosen #2: Tanpa WA!)
+          if (mitra.isNotEmpty) _buildMitraCard(mitra, status),
+
+          // Ringkasan Layanan & Biaya (tabular figures)
+          Card(
+            margin: const EdgeInsets.only(bottom: 14),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '#${_text(order['order_code'])}',
+                        style: AppTheme.mono(
+                          fontSize: 12,
+                          color: AppColors.mutedStone,
+                        ),
+                      ),
+                      Text(
+                        statusLabel(status),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: status == 'cancelled'
+                              ? AppColors.coralDanger
+                              : status == 'waiting_payment'
+                              ? AppColors.amberWarning
+                              : AppColors.emeraldActive,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
                   ),
-                );
-              },
-              icon: const Icon(Icons.location_searching),
-              label: const Text('Lacak Pesanan'),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.forestDeep,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+                  const SizedBox(height: 8),
+                  Text(
+                    _text(service['service_name']),
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    scheduledAt != null
+                        ? '${_text(property['size_name'])} · ${AppFormatters.dateTime(scheduledAt)} WIB'
+                        : _text(property['size_name']),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const Divider(height: 24),
+                  _priceRow('Tarif Dasar', pricing['service_price']),
+                  ...addons.map((item) {
+                    final addon = _map(item);
+                    return _priceRow(
+                      '${_text(addon['name'])} x${addon['quantity'] ?? 1}',
+                      addon['subtotal'],
+                    );
+                  }),
+                  const Divider(height: 20),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Total Pembayaran',
+                        style: Theme.of(context).textTheme.labelLarge,
+                      ),
+                      Text(
+                        _rupiah(pricing['total_price']),
+                        style: AppTheme.mono(
+                          fontSize: 16,
+                          color: AppColors.forestDeep,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ),
-          const SizedBox(height: 12),
-          _buildOrderActions(),
-          const SizedBox(height: 20),
+
+          // Lokasi & Catatan
+          Card(
+            margin: const EdgeInsets.only(bottom: 14),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Lokasi Pengerjaan',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    _text(order['service_address']),
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                  if ((order['address_notes']?.toString() ?? '').isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Patokan: ${order['address_notes']}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                  if ((order['customer_note']?.toString() ?? '').isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Catatan: "${order['customer_note']}"',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+
+          // Lacak Riwayat & Batalkan
+          OutlinedButton.icon(
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) =>
+                      OrderTrackingPage(orderCode: widget.orderCode),
+                ),
+              );
+            },
+            icon: const Icon(Icons.timeline_rounded, size: 18),
+            label: const Text('Lihat Linimasa Riwayat Status'),
+          ),
+          if (_canCancel) ...[
+            const SizedBox(height: 10),
+            TextButton.icon(
+              onPressed: _actionLoading ? null : _cancelOrder,
+              icon: const Icon(
+                Icons.cancel_outlined,
+                color: AppColors.coralDanger,
+                size: 18,
+              ),
+              label: const Text(
+                'Batalkan Pesanan',
+                style: TextStyle(color: AppColors.coralDanger),
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _section(String title, List<Widget> children) {
+  Widget _buildPaymentAction(String status, Map<String, dynamic> payment) {
+    if (status != 'waiting_payment') {
+      if (status == 'searching_mitra') {
+        return Container(
+          margin: const EdgeInsets.only(bottom: 14),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppColors.mintTint.withValues(alpha: 0.65),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.sageFresh),
+          ),
+          child: Row(
+            children: [
+              const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.2,
+                  color: AppColors.forestDeep,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Text(
+                  'Pembayaran lunas! Sistem sedang mencarikan mitra terdekat untuk pesananmu.',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: AppColors.forestDeep,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+      return const SizedBox.shrink();
+    }
+
+    final paymentStatus = payment['payment_status']?.toString();
+    if (paymentStatus == 'paid' ||
+        paymentStatus == 'refund_pending' ||
+        paymentStatus == 'refunded') {
+      return const SizedBox.shrink();
+    }
+
+    final buttonLabel = switch (paymentStatus) {
+      'pending' => 'Lanjutkan Pembayaran Midtrans',
+      'failed' || 'expired' => 'Coba Bayar Ulang',
+      _ => 'Bayar Sekarang (Midtrans)',
+    };
+
     return Card(
-      color: Colors.white,
-      elevation: 0,
       margin: const EdgeInsets.only(bottom: 14),
+      color: Colors.white,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: AppColors.borderHairline),
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: AppColors.amberWarning, width: 1.2),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.payments_outlined,
+                  color: AppColors.amberWarning,
+                  size: 20,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Selesaikan Pembayaran',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
             Text(
-              title,
-              style: const TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 15,
-                color: AppColors.forestDeep,
-              ),
+              'Pencarian mitra otomatis dimulai segera setelah pembayaran terverifikasi.',
+              style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 14),
-            ...children,
+            FilledButton.icon(
+              onPressed: _paymentActionLoading ? null : _startPayment,
+              icon: _paymentActionLoading
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.lock_outline_rounded, size: 18),
+              label: Text(
+                _paymentActionLoading ? 'Menyiapkan...' : buttonLabel,
+              ),
+            ),
+            if (_paymentService.isLocalDevBackend) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _paymentActionLoading ? null : _simulateLocalPayment,
+                icon: const Icon(Icons.bolt_rounded, size: 18),
+                label: const Text('Simulasi Lunas (Mode Demo Lokal)'),
+              ),
+            ],
           ],
         ),
       ),
     );
   }
 
-  Widget _row(String label, String value, {bool bold = false}) {
+  Widget _buildMitraCard(Map<String, dynamic> mitra, String status) {
+    final mitraName = _text(mitra['full_name']);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 14),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: 22,
+                  backgroundColor: AppColors.forestDeep,
+                  child: Text(
+                    mitraName.isNotEmpty ? mitraName[0].toUpperCase() : 'M',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              mitraName,
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          const Icon(
+                            Icons.verified_rounded,
+                            size: 16,
+                            color: AppColors.sageFresh,
+                          ),
+                        ],
+                      ),
+                      Text(
+                        'Mitra Terverifikasi · ${_text(mitra['phone'])}',
+                        style: AppTheme.mono(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.mutedStone,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.tonalIcon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.mintTint,
+                  foregroundColor: AppColors.forestDeep,
+                ),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => OrderChatPage(
+                        orderCode: widget.orderCode,
+                        mitraName: mitraName,
+                      ),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
+                label: Text(
+                  status == 'completed' || status == 'cancelled'
+                      ? 'Lihat Riwayat Chat Aplikasi'
+                      : 'Chat Mitra di Aplikasi',
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCompletionReportCard(Map<String, dynamic> report) {
+    final photoUrl = report['photo_url']?.toString() ?? '';
+    final note = report['note']?.toString();
+    if (photoUrl.isEmpty) return const SizedBox.shrink();
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 14),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: AppColors.emeraldActive, width: 1.3),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.photo_camera_back_outlined,
+                  color: AppColors.emeraldActive,
+                  size: 20,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Laporan Foto Hasil Kerja Mitra',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            InkWell(
+              onTap: () => _openReportPhotoZoom(photoUrl, note),
+              borderRadius: BorderRadius.circular(14),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Image.network(
+                  photoUrl,
+                  height: 190,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  loadingBuilder: (ctx, child, progress) {
+                    if (progress == null) return child;
+                    return Container(
+                      height: 190,
+                      color: AppColors.surfaceSand,
+                      alignment: Alignment.center,
+                      child: const CircularProgressIndicator(),
+                    );
+                  },
+                  errorBuilder: (_, _, _) => Container(
+                    height: 140,
+                    color: AppColors.surfaceSand,
+                    alignment: Alignment.center,
+                    child: const Text(' Ketuk untuk memuat ulang foto laporan'),
+                  ),
+                ),
+              ),
+            ),
+            if (note != null && note.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                'Catatan mitra: "$note"',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            ],
+            const SizedBox(height: 4),
+            Text(
+              'Ketuk foto untuk memperbesar.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildConfirmCompletionCard() {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 14),
+      color: AppColors.mintTint.withValues(alpha: 0.45),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Pekerjaan Selesai Dikerjakan',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Periksa laporan foto di atas, lalu konfirmasi penyelesaian pesanan.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: _actionLoading ? null : _confirmCompletion,
+              icon: const Icon(Icons.check_circle_outline_rounded),
+              label: Text(
+                _actionLoading ? 'Memproses...' : 'Konfirmasi Pekerjaan Selesai',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _priceRow(String label, dynamic amount) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 6),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Expanded(
-            child: Text(
-              label,
-              style: const TextStyle(color: AppColors.mutedStone),
-            ),
+            child: Text(label, style: Theme.of(context).textTheme.bodyMedium),
           ),
-          const SizedBox(width: 12),
-          Flexible(
-            child: Text(
-              value,
-              textAlign: TextAlign.end,
-              style: TextStyle(
-                fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
-                color: AppColors.charcoalSlate,
-              ),
+          Text(
+            _rupiah(amount),
+            style: AppTheme.mono(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppColors.charcoalSlate,
             ),
           ),
         ],
@@ -472,59 +923,10 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
     return value.toString();
   }
 
-  String _date(dynamic value) {
-    final date = DateTime.tryParse(value?.toString() ?? '')?.toLocal();
-    if (date == null) return '-';
-
-    final day = date.day.toString().padLeft(2, '0');
-    final month = date.month.toString().padLeft(2, '0');
-    final hour = date.hour.toString().padLeft(2, '0');
-    final minute = date.minute.toString().padLeft(2, '0');
-
-    return '$day/$month/${date.year} $hour:$minute';
-  }
-
   String _rupiah(dynamic value) {
     final amount = value is num
         ? value.toInt()
         : int.tryParse(value?.toString() ?? '') ?? 0;
-
-    final digits = amount.toString();
-    final result = StringBuffer();
-
-    for (var i = 0; i < digits.length; i++) {
-      if (i > 0 && (digits.length - i) % 3 == 0) {
-        result.write('.');
-      }
-      result.write(digits[i]);
-    }
-
-    return 'Rp $result';
-  }
-
-  String _status(dynamic value) {
-    switch (value?.toString()) {
-      case 'pending':
-      case 'searching_mitra':
-        return 'Mencari Mitra';
-      case 'waiting_payment':
-        return 'Menunggu Pembayaran';
-      case 'confirmed':
-        return 'Dikonfirmasi';
-      case 'on_the_way':
-        return 'Mitra Dalam Perjalanan';
-      case 'arrived':
-        return 'Mitra Telah Tiba';
-      case 'in_progress':
-        return 'Sedang Dikerjakan';
-      case 'mitra_completed':
-        return 'Menunggu Konfirmasi Customer';
-      case 'completed':
-        return 'Selesai';
-      case 'cancelled':
-        return 'Dibatalkan';
-      default:
-        return _text(value);
-    }
+    return AppFormatters.currency(amount);
   }
 }

@@ -6,11 +6,15 @@ use App\Http\Controllers\Api\Dev\SimulatePaidController;
 use App\Http\Controllers\Api\Mitra\AvailabilityController;
 use App\Http\Controllers\Api\Mitra\OfferController;
 use App\Http\Controllers\Api\Mitra\OrderController as MitraOrderController;
+use App\Http\Controllers\Api\Mitra\OrderMessageController as MitraOrderMessageController;
 use App\Http\Controllers\Api\Mitra\ProfileController;
 use App\Http\Controllers\Api\Mitra\ServiceController;
 use App\Http\Controllers\Api\OrderActionController;
 use App\Http\Controllers\Api\OrderController;
+use App\Http\Controllers\Api\OrderMessageController;
+use App\Http\Controllers\Api\OrderReportPhotoController;
 use App\Http\Controllers\Api\PaymentController;
+use App\Http\Controllers\Api\MidtransWebhookController;
 use App\Http\Controllers\Api\QuoteController;
 use App\Http\Controllers\Api\SlotController;
 use Illuminate\Support\Facades\Route;
@@ -43,7 +47,12 @@ Route::get('orders/{order_code}/status-history', [OrderController::class, 'histo
 // P4a: aksi customer/guest pada satu pesanan (guest kirim phone, akses dicek OrderAccessService)
 Route::post('orders/{order_code}/cancel', [OrderActionController::class, 'cancel']);
 Route::post('orders/{order_code}/confirm-completion', [OrderActionController::class, 'confirmCompletion']);
+Route::get('orders/{order_code}/messages', [OrderMessageController::class, 'index']);
+Route::post('orders/{order_code}/messages', [OrderMessageController::class, 'store'])->middleware('throttle:30,1');
+Route::get('orders/{order_code}/report-photo', [OrderReportPhotoController::class, 'show']);
+Route::post('orders/{order_code}/payments', [PaymentController::class, 'store'])->middleware('throttle:10,1');
 Route::get('orders/{order_code}/payment', [PaymentController::class, 'show']);
+Route::post('webhooks/midtrans', MidtransWebhookController::class);
 
 // Khusus customer login
 Route::middleware(['auth:sanctum', 'role:customer'])->group(function () {
@@ -72,6 +81,8 @@ Route::middleware(['auth:sanctum', 'role:mitra'])->prefix('mitra')->group(functi
     Route::post('orders/{order_code}/arrive', [MitraOrderController::class, 'arrive']);
     Route::post('orders/{order_code}/start', [MitraOrderController::class, 'start']);
     Route::post('orders/{order_code}/finish', [MitraOrderController::class, 'finish']);
+    Route::get('orders/{order_code}/messages', [MitraOrderMessageController::class, 'index']);
+    Route::post('orders/{order_code}/messages', [MitraOrderMessageController::class, 'store'])->middleware('throttle:30,1');
 });
 
 // KHUSUS DEVELOPMENT: dibalas 404 kalau APP_ENV bukan local (dicek di DevPaymentService)

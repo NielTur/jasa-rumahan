@@ -2,8 +2,17 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class UserInfo {
-  static const String _tokenKey = 'auth_token';
+  static String _scope = '';
+  static const String _baseTokenKey = 'auth_token';
   static const String _guestOrdersKey = 'guest_orders';
+
+  /// Memisahkan penyimpanan token antara Customer App dan Mitra App di Chrome/perangkat.
+  static void configureScope(String scope) {
+    _scope = scope.trim().toLowerCase();
+  }
+
+  static String get _tokenKey =>
+      _scope.isEmpty ? _baseTokenKey : '${_baseTokenKey}_$_scope';
 
   // --- Token (login/register) ---
 
@@ -25,22 +34,20 @@ class UserInfo {
   // --- Guest orders (F-12: simpan order_code + phone secara lokal) ---
   // Disimpan sebagai JSON list: [{"order_code":"JR-XXX","phone":"08..."},...]
 
-  /// Menambahkan pesanan guest ke daftar lokal.
+  /// Menambahkan pesanan guest ke daftar lokal (terbaru di paling atas).
   /// Kalau kode pesanan sudah ada, tidak ditambah lagi (idempoten).
   static Future<void> saveGuestOrder({
     required String orderCode,
     required String phone,
   }) async {
     final orders = await getGuestOrders();
+    final normalizedCode = orderCode.trim().toUpperCase();
+    final normalizedPhone = phone.trim();
 
-    // Cek duplikat berdasarkan order_code (case-insensitive).
-    final exists = orders.any(
-      (o) => o['order_code']?.toUpperCase() == orderCode.toUpperCase(),
+    orders.removeWhere(
+      (o) => o['order_code']?.toUpperCase() == normalizedCode,
     );
-
-    if (!exists) {
-      orders.insert(0, {'order_code': orderCode, 'phone': phone});
-    }
+    orders.insert(0, {'order_code': normalizedCode, 'phone': normalizedPhone});
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_guestOrdersKey, jsonEncode(orders));

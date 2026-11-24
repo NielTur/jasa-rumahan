@@ -59,17 +59,18 @@ class OrderExpiryTest extends TestCase
         Carbon::setTestNow(Carbon::now()->addMinutes($menit));
     }
 
-    // Order waiting_payment dengan riwayat transisi di "sekarang" (seperti hasil accept mitra)
+    // Order waiting_payment dengan riwayat transisi di "sekarang" (seperti order yang baru dibuat, D-25).
+    // $this->mitra sengaja dipasang di fixture supaya tes daftar order mitra (filter status) tetap bisa dipakai.
     private function menungguBayar(): Order
     {
-        $order = $this->makeOrder(null, OrderStatus::SEARCHING_MITRA, $this->mitra);
+        $order = $this->makeOrder(null, OrderStatus::PENDING, $this->mitra);
 
         return $this->svc()->transition(
             $order,
             OrderStatus::WAITING_PAYMENT,
-            $this->mitra->user,
-            'Mitra menerima pesanan.',
-            'mitra'
+            null,
+            'Menunggu pembayaran.',
+            'system'
         );
     }
 
@@ -202,10 +203,10 @@ class OrderExpiryTest extends TestCase
 
     public function test_batas_bayar_dihitung_dari_waktu_waiting_payment_bukan_dari_dibuatnya_order(): void
     {
-        // D-24: order dibuat sekarang, tapi mitra baru accept 20 menit kemudian
-        $order = $this->makeOrder(null, OrderStatus::SEARCHING_MITRA, $this->mitra);
+        // D-24: order dibuat sekarang (pending), tapi baru masuk waiting_payment 20 menit kemudian
+        $order = $this->makeOrder(null, OrderStatus::PENDING, $this->mitra);
         $this->majukanMenit(20);
-        $this->svc()->transition($order, OrderStatus::WAITING_PAYMENT, $this->mitra->user, 'Mitra menerima pesanan.', 'mitra');
+        $this->svc()->transition($order, OrderStatus::WAITING_PAYMENT, null, 'Menunggu pembayaran.', 'system');
 
         // 40 menit sejak order dibuat (lewat 30), tapi baru 20 menit sejak waiting_payment
         $this->majukanMenit(20);

@@ -8,15 +8,16 @@ class ApiClient {
   ApiClient._internal() {
     _dio = Dio(
       BaseOptions(
+        // Gunakan 127.0.0.1 di Web agar tidak terkena jeda IPv6 ::1 pada Windows Laragon.
         baseUrl: const String.fromEnvironment(
           'API_BASE_URL',
           defaultValue: kIsWeb
-              ? 'http://localhost:8000/api'
+              ? 'http://127.0.0.1:8000/api'
               : 'http://10.0.2.2:8000/api',
         ),
         connectTimeout: const Duration(seconds: 15),
         receiveTimeout: const Duration(seconds: 15),
-        sendTimeout: const Duration(seconds: 15),
+        sendTimeout: const Duration(seconds: 20),
         headers: {'Accept': 'application/json'},
       ),
     );
@@ -28,6 +29,8 @@ class ApiClient {
 
           if (token != null && token.isNotEmpty) {
             options.headers['Authorization'] = 'Bearer $token';
+          } else {
+            options.headers.remove('Authorization');
           }
 
           handler.next(options);
@@ -42,6 +45,8 @@ class ApiClient {
   static final ApiClient instance = ApiClient._internal();
 
   late final Dio _dio;
+
+  String get baseUrl => _dio.options.baseUrl;
 
   Future<Response<dynamic>> get(
     String path, {
@@ -65,6 +70,25 @@ class ApiClient {
   Future<Response<dynamic>> put(String path, {dynamic data}) async {
     try {
       return await _dio.put(path, data: data);
+    } on DioException catch (error) {
+      throw ApiException.fromDioException(error);
+    }
+  }
+
+  /// Unggah berkas multipart berbasis bytes agar berjalan identik di Flutter Web maupun Android.
+  Future<Response<dynamic>> postMultipart(
+    String path, {
+    required List<int> fileBytes,
+    required String fileName,
+    String fileField = 'photo',
+    Map<String, dynamic>? fields,
+  }) async {
+    try {
+      final map = <String, dynamic>{
+        ...?fields,
+        fileField: MultipartFile.fromBytes(fileBytes, filename: fileName),
+      };
+      return await _dio.post(path, data: FormData.fromMap(map));
     } on DioException catch (error) {
       throw ApiException.fromDioException(error);
     }

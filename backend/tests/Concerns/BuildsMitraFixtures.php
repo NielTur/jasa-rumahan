@@ -5,6 +5,7 @@ namespace Tests\Concerns;
 use App\Models\MitraAvailability;
 use App\Models\MitraProfile;
 use App\Models\Order;
+use App\Models\Payment;
 use App\Models\PropertySize;
 use App\Models\Service;
 use App\Models\User;
@@ -102,6 +103,20 @@ trait BuildsMitraFixtures
             'addons_total' => 0,
             'total_price' => 150000,
             'order_status' => $status,
+        ]);
+    }
+
+    // D-25: matching hanya jalan untuk order yang sudah dibayar. Helper ini membuat payment 'paid'.
+    private function makePaidPayment(Order $order, string $status = 'paid'): Payment
+    {
+        return Payment::create([
+            'order_id' => $order->id,
+            'gateway' => 'midtrans',
+            'gateway_order_id' => $order->order_code . '-1',
+            'amount' => (int) $order->total_price,
+            'payment_method' => 'bank_transfer',
+            'payment_status' => $status,
+            'paid_at' => $status === 'paid' ? now() : null,
         ]);
     }
 

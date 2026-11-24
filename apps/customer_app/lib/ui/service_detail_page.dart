@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:core/core.dart';
 
-import 'booking_page.dart';
 import '../service/catalog_service.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
+import 'booking_page.dart';
+import 'widgets/service_visuals.dart';
 
 class ServiceDetailPage extends StatefulWidget {
   final ServiceItem service;
@@ -41,13 +43,8 @@ class _ServiceDetailPageState extends State<ServiceDetailPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAF8),
-      appBar: AppBar(
-        title: const Text('Detail Jasa'),
-        backgroundColor: Colors.white,
-        foregroundColor: AppColors.forestDeep,
-        elevation: 0,
-      ),
+      backgroundColor: AppColors.canvasCream,
+      appBar: AppBar(title: const Text('Detail Layanan')),
       body: FutureBuilder<ServiceDetail>(
         future: _detailFuture,
         builder: (context, snapshot) {
@@ -58,7 +55,7 @@ class _ServiceDetailPageState extends State<ServiceDetailPage> {
           if (snapshot.hasError) {
             final message = snapshot.error is ApiException
                 ? (snapshot.error as ApiException).message
-                : 'Terjadi kesalahan saat memuat detail jasa.';
+                : 'Terjadi kesalahan saat memuat detail layanan.';
 
             return _MessageState(
               icon: Icons.wifi_off_outlined,
@@ -73,7 +70,7 @@ class _ServiceDetailPageState extends State<ServiceDetailPage> {
           if (detail == null) {
             return const _MessageState(
               icon: Icons.info_outline,
-              message: 'Detail jasa belum tersedia.',
+              message: 'Detail layanan belum tersedia.',
             );
           }
 
@@ -95,11 +92,14 @@ class _ServiceDetailPageState extends State<ServiceDetailPage> {
       top: false,
       child: Container(
         width: double.infinity,
-        padding: const EdgeInsets.all(16),
-        color: Colors.white,
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          border: Border(top: BorderSide(color: AppColors.borderHairline)),
+        ),
         child: SizedBox(
           height: 52,
-          child: FilledButton(
+          child: FilledButton.icon(
             onPressed: canBook
                 ? () async {
                     final result = await Navigator.push<OrderResult>(
@@ -116,18 +116,8 @@ class _ServiceDetailPageState extends State<ServiceDetailPage> {
                     }
                   }
                 : null,
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.forestDeep,
-              foregroundColor: Colors.white,
-              disabledBackgroundColor: Colors.grey.shade300,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-            ),
-            child: Text(
-              canBook ? 'Pesan Sekarang' : 'Jasa Belum Tersedia',
-              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-            ),
+            icon: const Icon(Icons.calendar_today_outlined, size: 18),
+            label: Text(canBook ? 'Pilih Jadwal & Pesan' : 'Belum Tersedia'),
           ),
         ),
       ),
@@ -135,163 +125,117 @@ class _ServiceDetailPageState extends State<ServiceDetailPage> {
   }
 
   Widget _buildDetail(ServiceDetail detail) {
+    final asset = ServiceVisuals.assetForServiceName(detail.serviceName);
+    final icon = ServiceVisuals.iconForServiceName(detail.serviceName);
+
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 32),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
       children: [
-        Container(
-          padding: const EdgeInsets.all(22),
-          decoration: BoxDecoration(
-            color: AppColors.forestDeep,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(
-                Icons.home_repair_service_outlined,
-                color: AppColors.sageFresh,
-                size: 34,
-              ),
-              const SizedBox(height: 16),
-              Text(
-                detail.serviceName,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 23,
-                  fontWeight: FontWeight.w800,
+        // Ilustrasi visual utama layanan (Revisi Dosen #1: minim teks, kaya visual)
+        Stack(
+          children: [
+            AppIllustration(
+              assetPath: asset,
+              fallbackIcon: icon,
+              width: double.infinity,
+              height: 190,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            if (detail.durationMinutes > 0)
+              Positioned(
+                right: 12,
+                bottom: 12,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.94),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '± ${detail.durationMinutes} menit',
+                    style: AppTheme.mono(
+                      fontSize: 12,
+                      color: AppColors.forestDeep,
+                    ),
+                  ),
                 ),
               ),
-              if (detail.durationMinutes > 0) ...[
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.schedule_outlined,
-                      color: Colors.white70,
-                      size: 18,
-                    ),
-                    const SizedBox(width: 7),
-                    Text(
-                      'Estimasi ${detail.durationMinutes} menit',
-                      style: const TextStyle(color: Colors.white70),
-                    ),
-                  ],
-                ),
-              ],
-            ],
-          ),
+          ],
         ),
-        const SizedBox(height: 24),
-        _sectionTitle('Deskripsi layanan'),
-        const SizedBox(height: 10),
+        const SizedBox(height: 18),
         Text(
-          detail.description?.trim().isNotEmpty == true
-              ? detail.description!.trim()
-              : 'Belum ada deskripsi untuk layanan ini.',
-          style: const TextStyle(color: AppColors.mutedStone, height: 1.55),
+          detail.serviceName,
+          style: Theme.of(context).textTheme.headlineMedium,
         ),
-        const SizedBox(height: 26),
-        _sectionTitle('Daftar harga'),
+        if (detail.description?.trim().isNotEmpty == true) ...[
+          const SizedBox(height: 6),
+          Text(
+            detail.description!.trim(),
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: AppColors.mutedStone,
+            ),
+          ),
+        ],
+        const SizedBox(height: 22),
+        Text(
+          'Tarif Ukuran Properti',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
         const SizedBox(height: 10),
         if (detail.prices.isEmpty)
-          const _InlineNotice(message: 'Harga untuk jasa ini belum tersedia.'),
+          const _InlineNotice(message: 'Tarif layanan ini belum tersedia.'),
         ...detail.prices.map(_buildPriceGroup),
-        const SizedBox(height: 24),
-        _sectionTitle('Layanan tambahan'),
-        const SizedBox(height: 10),
-        if (detail.addons.isEmpty)
-          const _InlineNotice(
-            message: 'Belum ada layanan tambahan untuk jasa ini.',
+        if (detail.addons.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          Text(
+            'Layanan Tambahan Opsional',
+            style: Theme.of(context).textTheme.titleMedium,
           ),
-        ...detail.addons.map(_buildAddon),
-        const SizedBox(height: 18),
-        const Text(
-          'Harga akhir akan dihitung oleh sistem berdasarkan ukuran '
-          'properti dan layanan tambahan yang dipilih.',
-          style: TextStyle(
-            color: AppColors.mutedStone,
-            fontSize: 12,
-            height: 1.5,
-          ),
-        ),
+          const SizedBox(height: 10),
+          ...detail.addons.map(_buildAddon),
+        ],
       ],
-    );
-  }
-
-  Widget _sectionTitle(String title) {
-    return Text(
-      title,
-      style: const TextStyle(
-        color: AppColors.charcoalSlate,
-        fontSize: 17,
-        fontWeight: FontWeight.w800,
-      ),
     );
   }
 
   Widget _buildPriceGroup(ServicePriceGroup group) {
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
-      color: Colors.white,
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: Color(0xFFE7ECE8)),
-      ),
       child: Padding(
-        padding: const EdgeInsets.all(15),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               group.typeName,
-              style: const TextStyle(
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(
                 color: AppColors.forestDeep,
-                fontWeight: FontWeight.w800,
               ),
             ),
-            if (group.sizes.isEmpty)
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: Text(
-                  'Ukuran properti belum tersedia.',
-                  style: TextStyle(color: AppColors.mutedStone),
-                ),
-              ),
+            const SizedBox(height: 6),
             ...group.sizes.map(
               (size) => Padding(
-                padding: const EdgeInsets.only(top: 12),
+                padding: const EdgeInsets.only(top: 10),
                 child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            size.sizeName,
-                            style: const TextStyle(
-                              color: AppColors.charcoalSlate,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          if (size.minArea != null || size.maxArea != null)
-                            Text(
-                              _areaLabel(size.minArea, size.maxArea),
-                              style: const TextStyle(
-                                color: AppColors.mutedStone,
-                                fontSize: 12,
-                              ),
-                            ),
-                        ],
+                      child: Text(
+                        size.minArea != null || size.maxArea != null
+                            ? '${size.sizeName} · ${_areaLabel(size.minArea, size.maxArea)}'
+                            : size.sizeName,
+                        style: Theme.of(context).textTheme.bodyMedium,
                       ),
                     ),
                     const SizedBox(width: 12),
                     Text(
-                      _formatRupiah(size.price),
-                      style: const TextStyle(
-                        color: AppColors.forestDeep,
-                        fontWeight: FontWeight.w800,
+                      AppFormatters.currency(size.price),
+                      style: AppTheme.mono(
+                        fontSize: 14,
+                        color: AppColors.charcoalSlate,
                       ),
                     ),
                   ],
@@ -306,32 +250,36 @@ class _ServiceDetailPageState extends State<ServiceDetailPage> {
 
   Widget _buildAddon(ServiceAddon addon) {
     return Card(
-      margin: const EdgeInsets.only(bottom: 9),
-      color: Colors.white,
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: Color(0xFFE7ECE8)),
-      ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
-        leading: const CircleAvatar(
-          backgroundColor: AppColors.mintTint,
-          child: Icon(Icons.add, color: AppColors.forestDeep),
-        ),
-        title: Text(
-          addon.addonName,
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-        subtitle: addon.description?.trim().isNotEmpty == true
-            ? Text(addon.description!.trim())
-            : null,
-        trailing: Text(
-          _formatRupiah(addon.price),
-          style: const TextStyle(
-            color: AppColors.forestDeep,
-            fontWeight: FontWeight.w800,
-          ),
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: AppColors.mintTint,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(
+                Icons.add_rounded,
+                color: AppColors.forestDeep,
+                size: 18,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                addon.addonName,
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
+            ),
+            Text(
+              '+${AppFormatters.currency(addon.price)}',
+              style: AppTheme.mono(fontSize: 13, color: AppColors.forestDeep),
+            ),
+          ],
         ),
       ),
     );
@@ -341,33 +289,16 @@ class _ServiceDetailPageState extends State<ServiceDetailPage> {
     if (minArea != null && maxArea != null) {
       return '${_areaNumber(minArea)}–${_areaNumber(maxArea)} m²';
     }
-
     if (minArea != null) {
-      return 'Mulai ${_areaNumber(minArea)} m²';
+      return '≥ ${_areaNumber(minArea)} m²';
     }
-
-    return 'Maksimal ${_areaNumber(maxArea!)} m²';
+    return '≤ ${_areaNumber(maxArea!)} m²';
   }
 
   String _areaNumber(num value) {
     return value == value.roundToDouble()
         ? value.toInt().toString()
         : value.toString();
-  }
-
-  String _formatRupiah(int amount) {
-    final digits = amount.toString();
-    final result = StringBuffer();
-
-    for (var index = 0; index < digits.length; index++) {
-      if (index > 0 && (digits.length - index) % 3 == 0) {
-        result.write('.');
-      }
-
-      result.write(digits[index]);
-    }
-
-    return 'Rp $result';
   }
 }
 
@@ -382,10 +313,10 @@ class _InlineNotice extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.mintTint,
+        color: AppColors.surfaceSand,
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Text(message, style: const TextStyle(color: AppColors.mutedStone)),
+      child: Text(message, style: Theme.of(context).textTheme.bodySmall),
     );
   }
 }
@@ -416,7 +347,9 @@ class _MessageState extends StatelessWidget {
             Text(
               message,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: AppColors.mutedStone),
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: AppColors.mutedStone,
+              ),
             ),
             if (actionLabel != null && onAction != null) ...[
               const SizedBox(height: 14),

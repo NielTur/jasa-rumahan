@@ -7,6 +7,7 @@ import 'service/catalog_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  UserInfo.configureScope('customer');
   await AppFormatters.initialize();
   runApp(const MyApp());
 }
@@ -19,7 +20,7 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'JasaRumahan',
+      title: 'HomeCare Jasa Rumahan',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       home: MainNavigationPage(catalogService: catalogService),

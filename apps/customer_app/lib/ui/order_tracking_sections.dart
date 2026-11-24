@@ -1,5 +1,8 @@
+import 'package:core/core.dart';
 import 'package:flutter/material.dart';
+
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 
 class TrackingCurrentStatus extends StatelessWidget {
   final String orderCode;
@@ -13,30 +16,25 @@ class TrackingCurrentStatus extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Card(
-    color: Colors.white,
-    elevation: 0,
     child: Padding(
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Status Pesanan Saat Ini',
-            style: TextStyle(color: AppColors.mutedStone),
-          ),
-          const SizedBox(height: 8),
           Text(
-            statusLabel(status),
-            style: const TextStyle(
-              color: AppColors.forestDeep,
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
+            'Status Saat Ini · #$orderCode',
+            style: AppTheme.mono(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: AppColors.mutedStone,
             ),
           ),
           const SizedBox(height: 8),
           Text(
-            'Kode: $orderCode',
-            style: const TextStyle(color: AppColors.mutedStone),
+            statusLabel(status),
+            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+              color: AppColors.forestDeep,
+            ),
           ),
         ],
       ),
@@ -51,45 +49,59 @@ class TrackingProgress extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Alur D-25: Bayar -> Mitra -> Kerja -> Selesai
     final stage = switch (status) {
-      'confirmed' => 0,
-      'on_the_way' || 'arrived' || 'in_progress' => 1,
-      'mitra_completed' || 'completed' => 2,
+      'pending' || 'waiting_payment' => 0,
+      'searching_mitra' || 'confirmed' => 1,
+      'on_the_way' || 'arrived' || 'in_progress' => 2,
+      'mitra_completed' || 'completed' => 3,
       _ => -1,
     };
     final cancelled = status == 'cancelled';
 
-    const labels = ['Dikonfirmasi', 'Pengerjaan', 'Selesai'];
+    const labels = ['Bayar', 'Mitra', 'Kerja', 'Selesai'];
     const icons = [
-      Icons.check_circle_outline,
+      Icons.payments_outlined,
+      Icons.person_pin_circle_outlined,
       Icons.home_repair_service_outlined,
-      Icons.task_alt,
+      Icons.verified_outlined,
     ];
 
     return Card(
-      color: Colors.white,
-      elevation: 0,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 8),
+        padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
         child: Row(
-          children: List.generate(3, (index) {
+          children: List.generate(4, (index) {
             final active = !cancelled && stage >= index;
-            final color = active
+            final current = !cancelled && stage == index;
+            final color = cancelled
+                ? AppColors.coralDanger
+                : active
                 ? AppColors.emeraldActive
                 : AppColors.mutedStone;
 
             return Expanded(
               child: Column(
                 children: [
-                  Icon(icons[index], color: color, size: 28),
-                  const SizedBox(height: 8),
+                  Container(
+                    height: 5,
+                    margin: const EdgeInsets.symmetric(horizontal: 4),
+                    decoration: BoxDecoration(
+                      color: active
+                          ? AppColors.emeraldActive
+                          : AppColors.surfaceSand,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Icon(icons[index], color: color, size: 22),
+                  const SizedBox(height: 6),
                   Text(
                     labels[index],
                     textAlign: TextAlign.center,
-                    style: TextStyle(
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: color,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: current ? FontWeight.w700 : FontWeight.w500,
                     ),
                   ),
                 ],
@@ -109,50 +121,45 @@ class TrackingHistory extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Card(
-    color: Colors.white,
-    elevation: 0,
     child: Padding(
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Riwayat Status',
-            style: TextStyle(
-              color: AppColors.forestDeep,
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-            ),
+          Text(
+            'Riwayat Perubahan Status',
+            style: Theme.of(context).textTheme.titleMedium,
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
           if (items.isEmpty)
-            const Text(
+            Text(
               'Belum ada riwayat perubahan status.',
-              style: TextStyle(color: AppColors.mutedStone),
+              style: Theme.of(context).textTheme.bodySmall,
             )
           else
-            ...items.map(_historyItem),
+            ...items.map((item) => _historyItem(context, item)),
         ],
       ),
     ),
   );
 
-  Widget _historyItem(Map<String, dynamic> item) {
+  Widget _historyItem(BuildContext context, Map<String, dynamic> item) {
     final status = item['new_status']?.toString() ?? '-';
     final note = item['note']?.toString() ?? '';
-    final date = DateTime.tryParse(
-      item['created_at']?.toString() ?? '',
-    )?.toLocal();
+    final date = DateTime.tryParse(item['created_at']?.toString() ?? '');
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 18),
+      padding: const EdgeInsets.only(bottom: 16),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
-            Icons.check_circle,
-            color: AppColors.emeraldActive,
-            size: 20,
+          const Padding(
+            padding: EdgeInsets.only(top: 2),
+            child: Icon(
+              Icons.check_circle_rounded,
+              color: AppColors.sageFresh,
+              size: 18,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -161,28 +168,20 @@ class TrackingHistory extends StatelessWidget {
               children: [
                 Text(
                   statusLabel(status),
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.charcoalSlate,
-                  ),
+                  style: Theme.of(context).textTheme.labelLarge,
                 ),
                 if (note.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    note,
-                    style: const TextStyle(color: AppColors.mutedStone),
-                  ),
+                  const SizedBox(height: 2),
+                  Text(note, style: Theme.of(context).textTheme.bodySmall),
                 ],
                 if (date != null) ...[
                   const SizedBox(height: 4),
                   Text(
-                    '${date.day.toString().padLeft(2, '0')}/'
-                    '${date.month.toString().padLeft(2, '0')}/'
-                    '${date.year} ${date.hour.toString().padLeft(2, '0')}:'
-                    '${date.minute.toString().padLeft(2, '0')}',
-                    style: const TextStyle(
+                    '${AppFormatters.dateTime(date)} WIB',
+                    style: AppTheme.mono(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w500,
                       color: AppColors.mutedStone,
-                      fontSize: 11,
                     ),
                   ),
                 ],
@@ -198,20 +197,20 @@ class TrackingHistory extends StatelessWidget {
 String statusLabel(String status) {
   switch (status) {
     case 'pending':
-    case 'searching_mitra':
-      return 'Mencari Mitra';
     case 'waiting_payment':
       return 'Menunggu Pembayaran';
+    case 'searching_mitra':
+      return 'Mencari Mitra Terdekat';
     case 'confirmed':
-      return 'Pesanan Dikonfirmasi';
+      return 'Mitra Menerima Pesanan';
     case 'on_the_way':
       return 'Mitra Dalam Perjalanan';
     case 'arrived':
-      return 'Mitra Telah Tiba';
+      return 'Mitra Tiba di Lokasi';
     case 'in_progress':
-      return 'Pesanan Sedang Dikerjakan';
+      return 'Sedang Dikerjakan';
     case 'mitra_completed':
-      return 'Menunggu Konfirmasi Customer';
+      return 'Laporan Foto Siap · Menunggu Konfirmasi';
     case 'completed':
       return 'Pesanan Selesai';
     case 'cancelled':

@@ -367,7 +367,8 @@ class _ProfilePageState extends State<ProfilePage> {
               children: [
                 Expanded(
                   child: DropdownButtonFormField<int>(
-                    value: row.day,
+                    key: ObjectKey(row),
+                    initialValue: row.day,
                     decoration: const InputDecoration(labelText: 'Hari'),
                     items: List.generate(
                       7,

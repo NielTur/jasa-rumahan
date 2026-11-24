@@ -15,7 +15,7 @@ return [
     // D-05: maksimal mitra yang ditawari sebelum order dibatalkan
     'max_mitra_attempts' => (int) env('MAX_MITRA_ATTEMPTS', 3),
 
-    // D-06: batas bayar setelah mitra accept (menit)
+    // D-06/D-29: batas bayar (menit), dihitung sejak order masuk waiting_payment (saat order dibuat)
     'payment_expiry_minutes' => (int) env('PAYMENT_EXPIRY_MINUTES', 30),
 
     // D-07: auto-selesai jika customer tidak konfirmasi (jam)

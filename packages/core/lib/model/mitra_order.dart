@@ -1,3 +1,25 @@
+import 'completion_report.dart';
+
+class MitraOrderAddon {
+  final String name;
+  final int quantity;
+  final int subtotal;
+
+  const MitraOrderAddon({
+    required this.name,
+    required this.quantity,
+    required this.subtotal,
+  });
+
+  factory MitraOrderAddon.fromJson(Map<String, dynamic> json) {
+    return MitraOrderAddon(
+      name: json['name']?.toString() ?? '-',
+      quantity: _orderInt(json['quantity']),
+      subtotal: _orderInt(json['subtotal']),
+    );
+  }
+}
+
 class MitraOrder {
   final String orderCode;
   final String orderStatus;
@@ -12,6 +34,8 @@ class MitraOrder {
   final String? customerNote;
   final int totalPrice;
   final String? paymentStatus;
+  final List<MitraOrderAddon> addons;
+  final CompletionReport? completionReport;
 
   const MitraOrder({
     required this.orderCode,
@@ -27,6 +51,8 @@ class MitraOrder {
     required this.customerNote,
     required this.totalPrice,
     required this.paymentStatus,
+    this.addons = const [],
+    this.completionReport,
   });
 
   factory MitraOrder.fromJson(Map<String, dynamic> json) {
@@ -35,6 +61,8 @@ class MitraOrder {
     final customer = _orderMap(json['customer']);
     final pricing = _orderMap(json['pricing']);
     final payment = _orderMap(json['payment']);
+    final rawAddons = json['addons'] is List ? json['addons'] as List : const [];
+    final rawReport = json['completion_report'];
 
     return MitraOrder(
       orderCode: json['order_code']?.toString() ?? '-',
@@ -50,6 +78,13 @@ class MitraOrder {
       customerNote: json['customer_note']?.toString(),
       totalPrice: _orderInt(pricing['total_price']),
       paymentStatus: payment['payment_status']?.toString(),
+      addons: rawAddons
+          .whereType<Map>()
+          .map((item) => MitraOrderAddon.fromJson(Map<String, dynamic>.from(item)))
+          .toList(),
+      completionReport: rawReport is Map
+          ? CompletionReport.fromJson(Map<String, dynamic>.from(rawReport))
+          : null,
     );
   }
 }
