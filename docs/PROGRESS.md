@@ -7,11 +7,11 @@
 
 | Item | Isi |
 |---|---|
-| Fase aktif | Alur Penuh Customer–Mitra (D-25) + Revisi Dosen (CR-17..CR-19) + Revisi Kelompok (CR-20..CR-23) |
-| Terakhir diperbarui | 25 Nov 2026 |
-| Branch kerja | `feat/full-flow-revisi` (penyatuan `feat/admin-dashboard` + `feat/flutter-unified` + CR-17..CR-23) |
-| Selesai di sesi ini | Katalog 10 jasa Bahasa Indonesia tanpa add-on aktif + akordeon kategori & kuota maks 5 layanan per mitra + jadwal otomatis 08:00–20:00 & onboarding mitra (CR-20); validasi alamat registrasi Customer & area layanan Mitra (CR-21); buku alamat checkout ala Shopee `GET/POST/PUT /api/customer/addresses` (CR-22); jam kedatangan fleksibel 08:00–20:00 WIB (CR-23); perbaikan bug live `Profil Mitra` & zona waktu WIB (`phpunit`: **160 passed, 1328 assertions**; `flutter analyze`: **No issues found**; `flutter test`: semua lulus) |
-| Cara menjalankan | Jalankan `powershell -ExecutionPolicy Bypass -File scripts/start-demo.ps1` (atau manual: Backend `8000`, Customer App `5001`, Mitra App `5002`) |
+| Fase aktif | Alur Penuh Customer–Mitra (D-25) + Revisi Dosen (CR-17..CR-19) + Revisi Kelompok & Uji Manual (CR-20..CR-24) |
+| Terakhir diperbarui | 25 Nov 2026 (sore) |
+| Branch kerja | `feat/full-flow-revisi` |
+| Selesai di sesi ini | Alur 2 tahap Katalog Kategori → Pemilihan Layanan Spesifik di Customer App & Mitra App, posisi kartu Alamat Pengerjaan setelah Jadwal Kedatangan, perbaikan server port 8000 (penghentian proses lama + Apache multi-thread 32 worker + CORS cache 24 jam + lazy-tab Mitra + auto-retry GET di `ApiClient`) untuk menghilangkan timeout & error 404 buku alamat |
+| Cara menjalankan | Jalankan `powershell -ExecutionPolicy Bypass -File scripts/start-demo.ps1` dari root repo `jasa-rumahan-flutter` |
 
 ## Versi terpasang (isi dari output perintah, jangan menebak)
 

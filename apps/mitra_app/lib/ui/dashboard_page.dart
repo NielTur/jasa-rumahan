@@ -12,12 +12,14 @@ import 'order_detail_page.dart';
 class DashboardPage extends StatefulWidget {
   final AuthUser user;
   final int refreshTick;
+  final bool isActive;
   final VoidCallback? onOpenOffersTab;
 
   const DashboardPage({
     super.key,
     required this.user,
     this.refreshTick = 0,
+    this.isActive = true,
     this.onOpenOffersTab,
   });
 
@@ -39,14 +41,18 @@ class _DashboardPageState extends State<DashboardPage> {
     _loadDashboard();
     _pollTimer = Timer.periodic(
       const Duration(seconds: 8),
-      (_) => _loadDashboard(silent: true),
+      (_) {
+        if (widget.isActive) {
+          _loadDashboard(silent: true);
+        }
+      },
     );
   }
 
   @override
   void didUpdateWidget(covariant DashboardPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.refreshTick != widget.refreshTick) {
+    if (widget.isActive && oldWidget.refreshTick != widget.refreshTick) {
       _loadDashboard(silent: true);
     }
   }

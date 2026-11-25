@@ -19,15 +19,31 @@ class MitraServiceItem {
     required this.selected,
   });
 
+  static String _fallbackCategoryName(int categoryId) {
+    return switch (categoryId) {
+      1 => 'Bersih-Bersih Rumah',
+      2 => 'Pemotongan Rumput',
+      3 => 'Pemangkasan Pohon',
+      _ => 'Layanan Jasa',
+    };
+  }
+
   factory MitraServiceItem.fromJson(Map<String, dynamic> json) {
+    final catId = json['category_id'] is num
+        ? (json['category_id'] as num).toInt()
+        : int.tryParse('${json['category_id']}') ?? 0;
+
+    final rawCatName = json['category_name']?.toString().trim();
+    final resolvedCatName = (rawCatName != null && rawCatName.isNotEmpty)
+        ? rawCatName
+        : _fallbackCategoryName(catId);
+
     return MitraServiceItem(
       id: json['id'] is num
           ? (json['id'] as num).toInt()
           : int.tryParse('${json['id']}') ?? 0,
-      categoryId: json['category_id'] is num
-          ? (json['category_id'] as num).toInt()
-          : int.tryParse('${json['category_id']}') ?? 0,
-      categoryName: json['category_name']?.toString() ?? 'Katalog Jasa',
+      categoryId: catId,
+      categoryName: resolvedCatName,
       serviceName: json['service_name']?.toString() ?? '-',
       description: json['description']?.toString(),
       durationMinutes: json['duration_minutes'] is num

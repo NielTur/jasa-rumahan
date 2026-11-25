@@ -9,11 +9,15 @@ import '../theme/app_theme.dart';
 class AddressPickerPage extends StatefulWidget {
   final CustomerAddress? initialSelected;
   final bool isGuest;
+  final String? defaultRecipientName;
+  final String? defaultRecipientPhone;
 
   const AddressPickerPage({
     super.key,
     this.initialSelected,
     this.isGuest = false,
+    this.defaultRecipientName,
+    this.defaultRecipientPhone,
   });
 
   @override
@@ -81,6 +85,8 @@ class _AddressPickerPageState extends State<AddressPickerPage> {
         builder: (_) => AddressFormPage(
           existing: existing,
           isGuest: widget.isGuest,
+          defaultRecipientName: widget.defaultRecipientName,
+          defaultRecipientPhone: widget.defaultRecipientPhone,
         ),
       ),
     );
@@ -134,6 +140,28 @@ class _AddressPickerPageState extends State<AddressPickerPage> {
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),
+                if (_addresses.isEmpty)
+                  Card(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.location_off_outlined,
+                            color: AppColors.mutedStone,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              'Belum ada alamat tersimpan di akun Anda. Ketuk tombol di bawah untuk menambah alamat.',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ..._addresses.map(_buildShopeeAddressTile),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
@@ -276,11 +304,15 @@ class _AddressPickerPageState extends State<AddressPickerPage> {
 class AddressFormPage extends StatefulWidget {
   final CustomerAddress? existing;
   final bool isGuest;
+  final String? defaultRecipientName;
+  final String? defaultRecipientPhone;
 
   const AddressFormPage({
     super.key,
     this.existing,
     this.isGuest = false,
+    this.defaultRecipientName,
+    this.defaultRecipientPhone,
   });
 
   @override
@@ -305,8 +337,12 @@ class _AddressFormPageState extends State<AddressFormPage> {
     super.initState();
     final e = widget.existing;
     _label = (e?.label == 'Apartemen') ? 'Apartemen' : 'Rumah';
-    _nameCtrl = TextEditingController(text: e?.recipientName ?? '');
-    _phoneCtrl = TextEditingController(text: e?.recipientPhone ?? '');
+    _nameCtrl = TextEditingController(
+      text: e?.recipientName ?? widget.defaultRecipientName ?? '',
+    );
+    _phoneCtrl = TextEditingController(
+      text: e?.recipientPhone ?? widget.defaultRecipientPhone ?? '',
+    );
     _provinceCtrl = TextEditingController(text: e?.province ?? '');
     _cityCtrl = TextEditingController(text: e?.city ?? '');
     _addressCtrl = TextEditingController(text: e?.fullAddress ?? '');

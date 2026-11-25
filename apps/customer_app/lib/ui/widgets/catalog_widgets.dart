@@ -45,17 +45,17 @@ class _PromoSectionState extends State<PromoSection> {
   static const List<PromoBannerData> _promos = [
     PromoBannerData(
       tag: 'PROMO MINGGU INI',
-      title: 'Paket Bersih Rumah Menyeluruh',
-      subtitle: 'Ruang keluarga & dapur higienis · Mulai Rp 100.000',
+      title: 'Paket Bersih-Bersih Rumah',
+      subtitle: 'Pilih layanan bersih rumah sesuai kebutuhan · Mulai Rp 65.000',
       assetPath: ServiceVisuals.promoCleaning,
-      keyword: 'clean',
+      keyword: 'bersih',
     ),
     PromoBannerData(
       tag: 'HEMAT RAWAT HALAMAN',
       title: 'Taman Rapi & Rumput Segar',
       subtitle: 'Potong rumput & rapikan pohon oleh mitra terverifikasi',
       assetPath: ServiceVisuals.promoGarden,
-      keyword: 'lawn',
+      keyword: 'rumput',
     ),
   ];
 
@@ -212,6 +212,182 @@ class _PromoSectionState extends State<PromoSection> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Kartu Katalog Kategori Jasa di Beranda Customer.
+/// Saat diketuk, masuk ke Detail Katalog yang berisi pemilihan layanan spesifik di dalamnya.
+class CategoryCatalogTile extends StatelessWidget {
+  final ServiceCategory category;
+  final List<ServiceItem> categoryServices;
+  final CatalogService catalogService;
+  final ValueChanged<OrderResult>? onOrderCreated;
+
+  const CategoryCatalogTile({
+    super.key,
+    required this.category,
+    required this.categoryServices,
+    required this.catalogService,
+    this.onOrderCreated,
+  });
+
+  Future<void> _openCategory(BuildContext context) async {
+    if (categoryServices.isEmpty) return;
+
+    final result = await Navigator.push<OrderResult>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ServiceDetailPage(
+          service: categoryServices.first,
+          categoryName: category.categoryName,
+          categoryServices: categoryServices,
+          catalogService: catalogService,
+        ),
+      ),
+    );
+
+    if (result != null) {
+      onOrderCreated?.call(result);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final asset = ServiceVisuals.assetForServiceName(category.categoryName);
+    final icon = ServiceVisuals.iconForServiceName(category.categoryName);
+    final previewItems = categoryServices.take(3).toList();
+    final remaining = categoryServices.length - previewItems.length;
+
+    return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () => _openCategory(context),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  AppIllustration(
+                    assetPath: asset,
+                    fallbackIcon: icon,
+                    width: 82,
+                    height: 82,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          category.categoryName,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        if (category.description != null &&
+                            category.description!.trim().isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            category.description!.trim(),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: AppColors.mutedStone,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.checklist_rounded,
+                              size: 15,
+                              color: AppColors.emeraldActive,
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              '${categoryServices.length} pilihan layanan jasa',
+                              style: AppTheme.mono(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.forestDeep,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: AppColors.mintTint,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.arrow_forward_ios_rounded,
+                      size: 15,
+                      color: AppColors.forestDeep,
+                    ),
+                  ),
+                ],
+              ),
+              if (previewItems.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                const Divider(height: 1),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    ...previewItems.map(
+                      (item) => Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceSand.withValues(alpha: 0.7),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          item.serviceName,
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: AppColors.charcoalSlate,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (remaining > 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.mintTint,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '+$remaining lainnya',
+                          style: AppTheme.mono(
+                            fontSize: 11,
+                            color: AppColors.forestDeep,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

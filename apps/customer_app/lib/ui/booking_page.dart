@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:core/core.dart';
 
 import '../service/booking_service.dart';
+import '../service/catalog_service.dart';
+import '../service/customer_address_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import 'address_picker_page.dart';
@@ -9,8 +11,17 @@ import 'widgets/service_visuals.dart';
 
 class BookingPage extends StatefulWidget {
   final ServiceDetail detail;
+  final String? categoryName;
+  final List<ServiceItem> categoryServices;
+  final CatalogService? catalogService;
 
-  const BookingPage({super.key, required this.detail});
+  const BookingPage({
+    super.key,
+    required this.detail,
+    this.categoryName,
+    this.categoryServices = const [],
+    this.catalogService,
+  });
 
   @override
   State<BookingPage> createState() => _BookingPageState();
@@ -18,9 +29,15 @@ class BookingPage extends StatefulWidget {
 
 class _BookingPageState extends State<BookingPage> {
   final _bookingService = BookingService();
+  final _addressService = CustomerAddressService();
+  late final CatalogService _catalogService;
 
   final _addressNotesController = TextEditingController();
   final _customerNoteController = TextEditingController();
+
+  late ServiceDetail _activeDetail;
+  final Map<int, ServiceDetail> _detailCache = {};
+  List<ServiceItem> _availableServices = [];
 
   CustomerProfile? _profile;
   CustomerAddress? _selectedAddress;
@@ -33,7 +50,9 @@ class _BookingPageState extends State<BookingPage> {
   late DateTime _selectedDate;
   late TimeOfDay _selectedTime;
 
+  bool _isAuthenticated = false;
   bool _loadingProfile = true;
+  bool _switchingService = false;
   bool _loadingQuote = false;
   bool _submitting = false;
 
@@ -47,7 +66,7 @@ class _BookingPageState extends State<BookingPage> {
     TimeOfDay(hour: 17, minute: 0),
   ];
 
-  List<ServicePriceGroup> get _priceGroups => widget.detail.prices;
+  List<ServicePriceGroup> get _priceGroups => _activeDetail.prices;
 
   ServicePriceGroup? get _selectedGroup {
     for (final group in _priceGroups) {
@@ -61,6 +80,11 @@ class _BookingPageState extends State<BookingPage> {
   @override
   void initState() {
     super.initState();
+    _catalogService = widget.catalogService ?? CatalogService();
+    _activeDetail = widget.detail;
+    _detailCache[widget.detail.id] = widget.detail;
+    _availableServices = List<ServiceItem>.from(widget.categoryServices);
+
     final nowWib = DateTime.now().toUtc().add(const Duration(hours: 7));
     if (nowWib.hour >= 16) {
       _selectedDate = DateTime(nowWib.year, nowWib.month, nowWib.day + 1);
@@ -71,19 +95,52 @@ class _BookingPageState extends State<BookingPage> {
       _selectedTime = TimeOfDay(hour: nextHour, minute: 0);
     }
 
-    if (_priceGroups.isNotEmpty) {
-      final firstGroup = _priceGroups.first;
-      _selectedGroupId = firstGroup.propertyTypeId;
+    _syncInitialPropertySelection(_activeDetail);
+    _initializeCheckoutData();
+  }
 
-      if (firstGroup.sizes.isNotEmpty) {
-        _selectedSize = firstGroup.sizes.first;
-      }
+  void _syncInitialPropertySelection(ServiceDetail detail) {
+    final groups = detail.prices;
+    if (groups.isEmpty) {
+      _selectedGroupId = null;
+      _selectedSize = null;
+      return;
     }
 
-    _loadProfile();
+    // Pertahankan jenis properti & ukuran sebelumnya bila masih tersedia pada jasa baru.
+    final matchingGroup = groups
+        .where((g) => g.propertyTypeId == _selectedGroupId)
+        .firstOrNull;
+    final chosenGroup = matchingGroup ?? groups.first;
+    _selectedGroupId = chosenGroup.propertyTypeId;
 
-    if (_selectedSize != null) {
-      _refreshQuote();
+    if (chosenGroup.sizes.isEmpty) {
+      _selectedSize = null;
+    } else {
+      final matchingSize = chosenGroup.sizes
+          .where((s) => s.propertySizeId == _selectedSize?.propertySizeId)
+          .firstOrNull;
+      _selectedSize = matchingSize ?? chosenGroup.sizes.first;
+    }
+  }
+
+  Future<void> _initializeCheckoutData() async {
+    await _loadProfileAndAddress();
+    if (!mounted) return;
+
+    if (_availableServices.isEmpty && _activeDetail.categoryId > 0) {
+      try {
+        final siblings = await _catalogService.getServices(
+          categoryId: _activeDetail.categoryId,
+        );
+        if (mounted && siblings.isNotEmpty) {
+          setState(() => _availableServices = siblings);
+        }
+      } catch (_) {}
+    }
+
+    if (_selectedSize != null && mounted) {
+      await _refreshQuote();
     }
   }
 
@@ -94,22 +151,90 @@ class _BookingPageState extends State<BookingPage> {
     super.dispose();
   }
 
-  Future<void> _loadProfile() async {
+  Future<void> _loadProfileAndAddress() async {
+    final token = await UserInfo.getToken();
+    final hasToken = token != null && token.isNotEmpty;
+
+    if (!hasToken) {
+      if (!mounted) return;
+      setState(() {
+        _isAuthenticated = false;
+        _loadingProfile = false;
+      });
+      return;
+    }
+
+    setState(() => _isAuthenticated = true);
+
+    CustomerProfile? loadedProfile;
+    CustomerAddress? loadedAddress;
+
     try {
-      final profile = await _bookingService.getCustomerProfile();
+      loadedProfile = await _bookingService.getCustomerProfile();
+      loadedAddress = loadedProfile?.primaryAddress;
+    } on ApiException catch (e) {
+      if (e.statusCode == 401 || e.statusCode == 403) {
+        await UserInfo.clearToken();
+        if (!mounted) return;
+        setState(() {
+          _isAuthenticated = false;
+          _profile = null;
+          _selectedAddress = null;
+          _loadingProfile = false;
+        });
+        return;
+      }
+    } catch (_) {}
+
+    // Cadangan: ambil langsung dari buku alamat /api/customer/addresses jika primary_address belum terisi.
+    if (loadedAddress == null) {
+      try {
+        final addresses = await _addressService.getAddresses();
+        if (addresses.isNotEmpty) {
+          loadedAddress = addresses.first;
+        }
+      } catch (_) {}
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _profile = loadedProfile;
+      if (loadedAddress != null) {
+        _selectedAddress = loadedAddress;
+      }
+      _loadingProfile = false;
+    });
+  }
+
+  Future<void> _switchService(ServiceItem item) async {
+    if (item.id == _activeDetail.id || _switchingService) return;
+
+    setState(() => _switchingService = true);
+
+    try {
+      final detail =
+          _detailCache[item.id] ??
+          await _catalogService.getServiceDetail(item.id);
+      _detailCache[item.id] = detail;
+
       if (!mounted) return;
 
       setState(() {
-        _profile = profile;
-        // CR-22: Otomatis mengisi kartu alamat dari alamat utama saat registrasi!
-        if (profile?.primaryAddress != null) {
-          _selectedAddress = profile!.primaryAddress;
-        }
-        _loadingProfile = false;
+        _activeDetail = detail;
+        _addonQuantities.clear();
+        _syncInitialPropertySelection(detail);
+        _switchingService = false;
       });
+
+      await _refreshQuote();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _switchingService = false);
+      _showMessage(e.message);
     } catch (_) {
       if (!mounted) return;
-      setState(() => _loadingProfile = false);
+      setState(() => _switchingService = false);
+      _showMessage('Gagal memuat detail layanan terpilih.');
     }
   }
 
@@ -129,7 +254,7 @@ class _BookingPageState extends State<BookingPage> {
 
     try {
       final quote = await _bookingService.getQuote(
-        serviceId: widget.detail.id,
+        serviceId: _activeDetail.id,
         propertySizeId: size.propertySizeId,
         addonQuantities: Map<int, int>.from(_addonQuantities),
       );
@@ -207,7 +332,6 @@ class _BookingPageState extends State<BookingPage> {
     if (picked == null || !mounted) return;
 
     final totalMinutes = picked.hour * 60 + picked.minute;
-    // Operasional 08:00 - 20:00 WIB, dengan pengerjaan ~2 jam maka mulai maksimal pukul 18:00 WIB.
     if (totalMinutes < 8 * 60 || totalMinutes > 18 * 60) {
       _showMessage(
         'Pilih jam kedatangan antara 08:00 hingga 18:00 WIB (operasional s/d 20:00 WIB).',
@@ -219,7 +343,7 @@ class _BookingPageState extends State<BookingPage> {
   }
 
   Future<void> _openShopeeAddressPicker() async {
-    final isGuest = _profile == null;
+    final isGuest = !_isAuthenticated;
 
     if (isGuest && _selectedAddress == null) {
       final created = await Navigator.push<CustomerAddress>(
@@ -240,6 +364,8 @@ class _BookingPageState extends State<BookingPage> {
         builder: (_) => AddressPickerPage(
           initialSelected: _selectedAddress,
           isGuest: isGuest,
+          defaultRecipientName: _profile?.fullName,
+          defaultRecipientPhone: _profile?.phone,
         ),
       ),
     );
@@ -250,7 +376,6 @@ class _BookingPageState extends State<BookingPage> {
   }
 
   DateTime _buildScheduledWibInstant() {
-    // Bangun instan UTC dari komponen tanggal & jam WIB (UTC+7).
     return DateTime.utc(
       _selectedDate.year,
       _selectedDate.month,
@@ -267,8 +392,8 @@ class _BookingPageState extends State<BookingPage> {
   }
 
   String _formatEstimatedFinish(TimeOfDay t) {
-    final duration = widget.detail.durationMinutes > 0
-        ? widget.detail.durationMinutes
+    final duration = _activeDetail.durationMinutes > 0
+        ? _activeDetail.durationMinutes
         : 120;
     final total = t.hour * 60 + t.minute + duration;
     final endH = (total ~/ 60).toString().padLeft(2, '0');
@@ -302,7 +427,7 @@ class _BookingPageState extends State<BookingPage> {
 
     try {
       final result = await _bookingService.createOrder(
-        serviceId: widget.detail.id,
+        serviceId: _activeDetail.id,
         propertySizeId: _selectedSize!.propertySizeId,
         addonQuantities: Map<int, int>.from(_addonQuantities),
         scheduledAt: scheduledInstant,
@@ -337,22 +462,142 @@ class _BookingPageState extends State<BookingPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
         children: [
-          // 1. Kartu Alamat Gaya Shopee paling atas (persis pengalaman Checkout Shopee)
-          _buildShopeeAddressCard(),
+          // 1. Pemilihan Layanan Jasa di dalam kategori (Revisi CustAPP #1)
+          _buildServiceSelectionSection(),
           const SizedBox(height: 14),
-          // 2. Layanan & Ukuran Properti
-          _buildCompactHeader(),
-          const SizedBox(height: 14),
+          // 2. Pilih Ukuran Properti
           _buildPropertySection(),
           const SizedBox(height: 14),
-          // 3. Jadwal Kedatangan Fleksibel (08:00 - 20:00 WIB + info durasi ~2 jam)
+          // 3. Jadwal Kedatangan Fleksibel (08:00 - 20:00 WIB)
           _buildFlexibleScheduleSection(),
           const SizedBox(height: 14),
-          // 4. Patokan & Catatan Opsional
+          // 4. Alamat Pengerjaan diletakkan SETELAH Jadwal Kedatangan (Revisi CustAPP #2)
+          _buildShopeeAddressCard(),
+          const SizedBox(height: 14),
+          // 5. Patokan & Catatan Opsional
           _buildNotesSection(),
         ],
       ),
       bottomNavigationBar: _buildStickyBottomBar(),
+    );
+  }
+
+  Widget _buildServiceSelectionSection() {
+    final visualName = widget.categoryName ?? _activeDetail.serviceName;
+    final asset = ServiceVisuals.assetForServiceName(visualName);
+
+    return _sectionCard(
+      title: 'Pilih Layanan Jasa',
+      trailing: _switchingService
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              AppIllustration(
+                assetPath: asset,
+                width: 54,
+                height: 54,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (widget.categoryName != null &&
+                        widget.categoryName!.trim().isNotEmpty)
+                      Text(
+                        widget.categoryName!,
+                        style: AppTheme.mono(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.emeraldActive,
+                        ),
+                      ),
+                    Text(
+                      _activeDetail.serviceName,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    Text(
+                      'Mitra Terverifikasi · Durasi ± 2 jam',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppColors.mutedStone,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (_availableServices.length > 1) ...[
+            const SizedBox(height: 14),
+            const Divider(height: 1),
+            const SizedBox(height: 12),
+            Text(
+              'Jenis layanan yang tersedia pada katalog ini:',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: AppColors.mutedStone,
+              ),
+            ),
+            const SizedBox(height: 8),
+            ..._availableServices.map((item) {
+              final selected = item.id == _activeDetail.id;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => _switchService(item),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? AppColors.mintTint.withValues(alpha: 0.6)
+                          : AppColors.surfaceSand.withValues(alpha: 0.4),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: selected
+                            ? AppColors.emeraldActive
+                            : AppColors.borderHairline,
+                        width: selected ? 1.5 : 1,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          selected
+                              ? Icons.radio_button_checked_rounded
+                              : Icons.radio_button_off_rounded,
+                          size: 19,
+                          color: selected
+                              ? AppColors.emeraldActive
+                              : AppColors.mutedStone,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            item.serviceName,
+                            style: Theme.of(context).textTheme.labelLarge,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ],
+        ],
+      ),
     );
   }
 
@@ -368,12 +613,28 @@ class _BookingPageState extends State<BookingPage> {
 
     final addr = _selectedAddress;
 
-    return Card(
+    return _sectionCard(
+      title: 'Alamat Pengerjaan',
+      trailing: TextButton(
+        onPressed: _openShopeeAddressPicker,
+        child: Text(addr == null ? 'Pilih / Tambah' : 'Ubah'),
+      ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(14),
         onTap: _openShopeeAddressPicker,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: addr == null
+                ? AppColors.surfaceSand.withValues(alpha: 0.55)
+                : AppColors.mintTint.withValues(alpha: 0.35),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: addr == null
+                  ? AppColors.borderHairline
+                  : AppColors.emeraldActive,
+            ),
+          ),
           child: addr == null
               ? Row(
                   children: [
@@ -399,7 +660,7 @@ class _BookingPageState extends State<BookingPage> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Ketuk untuk mengisi penerima & lokasi rumah',
+                            'Ketuk untuk memilih atau mengisi alamat rumah Anda',
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                         ],
@@ -481,7 +742,7 @@ class _BookingPageState extends State<BookingPage> {
                     ),
                     const SizedBox(width: 6),
                     const Padding(
-                      padding: EdgeInsets.only(top: 16),
+                      padding: EdgeInsets.only(top: 14),
                       child: Icon(
                         Icons.chevron_right_rounded,
                         color: AppColors.mutedStone,
@@ -489,46 +750,6 @@ class _BookingPageState extends State<BookingPage> {
                     ),
                   ],
                 ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCompactHeader() {
-    final asset = ServiceVisuals.assetForServiceName(widget.detail.serviceName);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            AppIllustration(
-              assetPath: asset,
-              width: 62,
-              height: 62,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    widget.detail.serviceName,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Mitra Terverifikasi · Durasi ± 2 jam',
-                    style: AppTheme.mono(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.mutedStone,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
         ),
       ),
     );
@@ -688,7 +909,6 @@ class _BookingPageState extends State<BookingPage> {
             ),
           ),
           const SizedBox(height: 14),
-          // Pemilih Jam Fleksibel (08:00 - 20:00 WIB)
           InkWell(
             borderRadius: BorderRadius.circular(14),
             onTap: _pickFlexibleTime,

@@ -14,21 +14,19 @@ class DashboardService {
   final ApiClient _apiClient;
 
   Future<DashboardData> getDashboardData() async {
-    final responses = await Future.wait([
-      _apiClient.get('/mitra/offers'),
-      _apiClient.get(
-        '/mitra/orders',
-        queryParameters: {
-          'status':
-              'waiting_payment,confirmed,on_the_way,arrived,in_progress,mitra_completed',
-          'page': 1,
-          'per_page': 10,
-        },
-      ),
-    ]);
+    final offersResponse = await _apiClient.get('/mitra/offers');
+    final ordersResponse = await _apiClient.get(
+      '/mitra/orders',
+      queryParameters: {
+        'status':
+            'waiting_payment,confirmed,on_the_way,arrived,in_progress,mitra_completed',
+        'page': 1,
+        'per_page': 10,
+      },
+    );
 
-    final offers = _extractList(responses[0].data);
-    final orders = _extractList(responses[1].data);
+    final offers = _extractList(offersResponse.data);
+    final orders = _extractList(ordersResponse.data);
 
     return DashboardData(offers: offers, orders: orders);
   }

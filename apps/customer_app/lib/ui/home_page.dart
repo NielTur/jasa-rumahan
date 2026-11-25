@@ -65,12 +65,13 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  List<ServiceItem> get _visibleServices {
-    if (_selectedCategoryId == null) return _services;
+  List<ServiceCategory> get _visibleCategories {
+    if (_selectedCategoryId == null) return _categories;
+    return _categories.where((c) => c.id == _selectedCategoryId).toList();
+  }
 
-    return _services
-        .where((item) => item.categoryId == _selectedCategoryId)
-        .toList();
+  List<ServiceItem> _servicesForCategory(int categoryId) {
+    return _services.where((item) => item.categoryId == categoryId).toList();
   }
 
   void _selectCategory(int? id) {
@@ -78,11 +79,18 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _openPromoService(ServiceItem service) async {
+    final siblings = _servicesForCategory(service.categoryId);
+    final category = _categories
+        .where((c) => c.id == service.categoryId)
+        .firstOrNull;
+
     final result = await Navigator.push<OrderResult>(
       context,
       MaterialPageRoute(
         builder: (_) => ServiceDetailPage(
           service: service,
+          categoryName: category?.categoryName,
+          categoryServices: siblings.isNotEmpty ? siblings : [service],
           catalogService: _catalogService,
         ),
       ),
@@ -101,7 +109,6 @@ class _HomePageState extends State<HomePage> {
         child: ListView(
           padding: const EdgeInsets.only(top: 16, bottom: 28),
           children: [
-            // Zona atas (30%): sapaan singkat & identitas
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Row(
@@ -139,13 +146,12 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
             const SizedBox(height: 18),
-            // Revisi Dosen #4: Promo visual bergambar di Beranda
+            // Promo visual bergambar di Beranda
             PromoSection(
               services: _services,
               onSelectService: _openPromoService,
             ),
             const SizedBox(height: 22),
-            // Zona tengah (30%): kategori & kartu layanan bergambar
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Row(
@@ -164,11 +170,11 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
             const SizedBox(height: 8),
-            _buildCategories(),
+            _buildCategoriesFilter(),
             const SizedBox(height: 14),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: _buildServices(),
+              child: _buildCatalogList(),
             ),
           ],
         ),
@@ -176,7 +182,7 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _buildCategories() {
+  Widget _buildCategoriesFilter() {
     if (_isLoading && _categories.isEmpty) {
       return const Padding(
         padding: EdgeInsets.symmetric(horizontal: 20),
@@ -217,7 +223,7 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _buildServices() {
+  Widget _buildCatalogList() {
     if (_isLoading) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 36),
@@ -234,15 +240,44 @@ class _HomePageState extends State<HomePage> {
       );
     }
 
-    if (_visibleServices.isEmpty) {
+    if (_categories.isNotEmpty) {
+      final nonEmptyCategories = _visibleCategories
+          .where((cat) => _servicesForCategory(cat.id).isNotEmpty)
+          .toList();
+
+      if (nonEmptyCategories.isEmpty) {
+        return const CatalogMessage(
+          icon: Icons.search_off_outlined,
+          message: 'Belum ada layanan pada kategori ini.',
+        );
+      }
+
+      return Column(
+        children: nonEmptyCategories
+            .map(
+              (cat) => Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: CategoryCatalogTile(
+                  category: cat,
+                  categoryServices: _servicesForCategory(cat.id),
+                  catalogService: _catalogService,
+                  onOrderCreated: widget.onOrderCreated,
+                ),
+              ),
+            )
+            .toList(),
+      );
+    }
+
+    if (_services.isEmpty) {
       return const CatalogMessage(
         icon: Icons.search_off_outlined,
-        message: 'Belum ada layanan pada kategori ini.',
+        message: 'Belum ada layanan tersedia.',
       );
     }
 
     return Column(
-      children: _visibleServices
+      children: _services
           .map(
             (service) => Padding(
               padding: const EdgeInsets.only(bottom: 12),

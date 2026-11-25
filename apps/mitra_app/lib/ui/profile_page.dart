@@ -58,15 +58,10 @@ class _ProfilePageState extends State<ProfilePage> {
     });
 
     try {
-      final results = await Future.wait([
-        _service.getProfile(),
-        _service.getAvailabilities(),
-      ]);
+      final profile = await _service.getProfile();
+      final schedules = await _service.getAvailabilities();
 
       if (!mounted) return;
-
-      final profile = results[0] as MitraProfile;
-      final schedules = results[1] as List<MitraAvailability>;
 
       setState(() {
         _profile = profile;

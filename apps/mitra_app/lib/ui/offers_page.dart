@@ -10,11 +10,13 @@ import 'order_detail_page.dart';
 
 class OffersPage extends StatefulWidget {
   final int refreshTick;
+  final bool isActive;
   final VoidCallback? onOfferAccepted;
 
   const OffersPage({
     super.key,
     this.refreshTick = 0,
+    this.isActive = true,
     this.onOfferAccepted,
   });
 
@@ -34,17 +36,21 @@ class _OffersPageState extends State<OffersPage> {
   void initState() {
     super.initState();
     _loadOffers();
-    // F-9: Polling otomatis 6 detik supaya tawaran masuk tampil tanpa refresh manual.
+    // F-9: Polling otomatis 6 detik hanya saat tab aktif.
     _pollTimer = Timer.periodic(
       const Duration(seconds: 6),
-      (_) => _loadOffers(silent: true),
+      (_) {
+        if (widget.isActive) {
+          _loadOffers(silent: true);
+        }
+      },
     );
   }
 
   @override
   void didUpdateWidget(covariant OffersPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.refreshTick != widget.refreshTick) {
+    if (widget.isActive && oldWidget.refreshTick != widget.refreshTick) {
       _loadOffers(silent: true);
     }
   }

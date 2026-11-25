@@ -15,8 +15,8 @@ class ApiClient {
               ? 'http://127.0.0.1:8000/api'
               : 'http://10.0.2.2:8000/api',
         ),
-        connectTimeout: const Duration(seconds: 15),
-        receiveTimeout: const Duration(seconds: 15),
+        connectTimeout: const Duration(seconds: 12),
+        receiveTimeout: const Duration(seconds: 20),
         sendTimeout: const Duration(seconds: 20),
         headers: {'Accept': 'application/json'},
       ),
@@ -48,6 +48,12 @@ class ApiClient {
 
   String get baseUrl => _dio.options.baseUrl;
 
+  bool _isRetryableReadError(DioException error) {
+    return error.type == DioExceptionType.connectionTimeout ||
+        error.type == DioExceptionType.receiveTimeout ||
+        error.type == DioExceptionType.connectionError;
+  }
+
   Future<Response<dynamic>> get(
     String path, {
     Map<String, dynamic>? queryParameters,
@@ -55,6 +61,15 @@ class ApiClient {
     try {
       return await _dio.get(path, queryParameters: queryParameters);
     } on DioException catch (error) {
+      // Retry otomatis 1x khusus pembacaan GET jika soket cold-start sempat lambat/timeout.
+      if (_isRetryableReadError(error)) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        try {
+          return await _dio.get(path, queryParameters: queryParameters);
+        } on DioException catch (retryError) {
+          throw ApiException.fromDioException(retryError);
+        }
+      }
       throw ApiException.fromDioException(error);
     }
   }

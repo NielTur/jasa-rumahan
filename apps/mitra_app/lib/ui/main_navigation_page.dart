@@ -25,6 +25,10 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
   int _selectedIndex = 0;
   int _refreshTick = 0;
 
+  /// Lazy-load tab agar saat pertama kali membuka Mitra App tidak menembakkan
+  /// 5 halaman API secara bersamaan (mencegah antrean & timeout server lokal).
+  final Set<int> _loadedTabs = {0};
+
   static const _titles = [
     'Beranda Mitra',
     'Tawaran Masuk',
@@ -36,12 +40,14 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
   void _selectTab(int index) {
     setState(() {
       _selectedIndex = index;
+      _loadedTabs.add(index);
       _refreshTick++;
     });
   }
 
   void _handleOfferAccepted() {
     setState(() {
+      _loadedTabs.add(2);
       _refreshTick++;
       _selectedIndex = 2;
     });
@@ -49,19 +55,25 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [
+    final pages = <Widget>[
       DashboardPage(
         user: widget.user,
         refreshTick: _refreshTick,
+        isActive: _selectedIndex == 0,
         onOpenOffersTab: () => _selectTab(1),
       ),
-      OffersPage(
-        refreshTick: _refreshTick,
-        onOfferAccepted: _handleOfferAccepted,
-      ),
-      OrdersPage(refreshTick: _refreshTick),
-      const ServicesPage(),
-      const ProfilePage(),
+      _loadedTabs.contains(1)
+          ? OffersPage(
+              refreshTick: _refreshTick,
+              isActive: _selectedIndex == 1,
+              onOfferAccepted: _handleOfferAccepted,
+            )
+          : const SizedBox.shrink(),
+      _loadedTabs.contains(2)
+          ? OrdersPage(refreshTick: _refreshTick)
+          : const SizedBox.shrink(),
+      _loadedTabs.contains(3) ? const ServicesPage() : const SizedBox.shrink(),
+      _loadedTabs.contains(4) ? const ProfilePage() : const SizedBox.shrink(),
     ];
 
     return Scaffold(
