@@ -5,6 +5,7 @@ export 'helpers/app_formatters.dart';
 export 'model/service_category.dart';
 export 'model/service_item.dart';
 export 'model/service_detail.dart';
+export 'model/customer_address.dart';
 export 'model/customer_profile.dart';
 export 'model/booking_slot.dart';
 export 'model/order_quote.dart';

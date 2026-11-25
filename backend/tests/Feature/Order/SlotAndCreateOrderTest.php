@@ -280,10 +280,13 @@ class SlotAndCreateOrderTest extends TestCase
     {
         // Sengaja TIDAK ada mitra. Urutan cek di OrderService: slot -> jarak waktu -> mitra eligible.
 
-        // (a) Jam bukan awal slot (10:30) -> 422
+        // (a) Jam di luar operasional 08:00-20:00 WIB (mis. 07:00 atau 19:00 dengan durasi 2 jam) -> 422
         $this->postJson('/api/orders', $this->payload([
-            'scheduled_at' => $this->jadwalBesok()->setTime(10, 30)->toIso8601String(),
-        ]))->assertStatus(422)->assertJsonPath('message', 'Waktu pesanan harus salah satu slot yang tersedia.');
+            'scheduled_at' => $this->jadwalBesok()->setTime(19, 0)->toIso8601String(),
+        ]))->assertStatus(422)->assertJsonPath(
+            'message',
+            'Jam kedatangan harus antara pukul 08:00 hingga 18:00 WIB (pengerjaan selesai maksimal pukul 20:00 WIB).'
+        );
 
         // (b) Slot valid tapi terlalu dekat dengan "sekarang" -> 422
         // Nilai dihitung SEBELUM setTestNow supaya "besok" tidak bergeser.

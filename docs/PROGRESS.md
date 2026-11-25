@@ -7,23 +7,33 @@
 
 | Item | Isi |
 |---|---|
-| Fase aktif | Alur Penuh Customer–Mitra (D-25) + Revisi Dosen (CR-17 Chat APK, CR-18 Foto Report Mitra, CR-19 Promo & Ilustrasi Eco Green) |
-| Terakhir diperbarui | 24 Nov 2026 |
-| Branch kerja | `feat/full-flow-revisi` (penyatuan `feat/admin-dashboard` `e963cc9` + `feat/flutter-unified` `b357827` + CR-17..CR-19) |
-| Selesai di sesi ini | Backend chat `order_messages` & foto report penyelesaian mitra (`php artisan test`: **157 passed, 1294 assertions**); Redesign Eco Green 60-30-10 (`Plus Jakarta Sans` + `JetBrains Mono`), 5 ilustrasi visual layanan/promo, Carousel Promo Beranda, alur penuh Customer & Mitra (`flutter analyze`: **No issues found**, `flutter test`: semua lulus) + dokumen referensi pembanding |
-| Cara menjalankan | Backend: `php artisan migrate` lalu `php artisan serve --host=127.0.0.1 --port=8000`; Customer App: port `5001`; Mitra App: port `5002` |
+| Fase aktif | Alur Penuh Customer–Mitra (D-25) + Revisi Dosen (CR-17..CR-19) + Revisi Kelompok (CR-20..CR-23) |
+| Terakhir diperbarui | 25 Nov 2026 |
+| Branch kerja | `feat/full-flow-revisi` (penyatuan `feat/admin-dashboard` + `feat/flutter-unified` + CR-17..CR-23) |
+| Selesai di sesi ini | Katalog 10 jasa Bahasa Indonesia tanpa add-on aktif + akordeon kategori & kuota maks 5 layanan per mitra + jadwal otomatis 08:00–20:00 & onboarding mitra (CR-20); validasi alamat registrasi Customer & area layanan Mitra (CR-21); buku alamat checkout ala Shopee `GET/POST/PUT /api/customer/addresses` (CR-22); jam kedatangan fleksibel 08:00–20:00 WIB (CR-23); perbaikan bug live `Profil Mitra` & zona waktu WIB (`phpunit`: **160 passed, 1328 assertions**; `flutter analyze`: **No issues found**; `flutter test`: semua lulus) |
+| Cara menjalankan | Jalankan `powershell -ExecutionPolicy Bypass -File scripts/start-demo.ps1` (atau manual: Backend `8000`, Customer App `5001`, Mitra App `5002`) |
 
 ## Versi terpasang (isi dari output perintah, jangan menebak)
 
 | Alat                                                            | Versi |
 | --------------------------------------------------------------- | ----- |
-| PHP (`php -v`)                                                  |       |
-| Laravel (`composer show laravel/framework`)                     |       |
-| MySQL                                                           |       |
-| Flutter / Dart (`flutter --version`)                            |       |
-| Dio, shared_preferences, intl, webview_flutter (`pubspec.lock`) |       |
+| PHP (`php -v`)                                                  | 8.3.32 |
+| Laravel (`composer show laravel/framework`)                     | 10.50.4 |
+| MySQL                                                           | 8.0 |
+| Flutter / Dart (`flutter --version`)                            | 3.41.6 |
+| Dio, shared_preferences, intl, webview_flutter (`pubspec.lock`) | terpasang di `packages/core` & masing-masing app |
 
 ## Log sesi (terbaru di atas)
+
+### 2026-11-25 · Revisi Kelompok (CR-20..CR-23) dan perbaikan bug live Chrome
+
+- AI: Antigravity · Fase: Revisi Kelompok & Stabilisasi Demo
+- Selesai:
+  - Backend: `IndonesianCatalogSeeder` (10 jasa dalam 3 kategori Bahasa Indonesia, menonaktifkan add-on lama), `SyncMitraServicesRequest` (`max:5`), jadwal ketersediaan default 7 hari `08:00–20:00` saat `registerMitra`, validasi `province`/`city` Customer & `service_area` Mitra, endpoint `GET/POST/PUT /api/customer/addresses` + `primary_address` di `/auth/me`, jadwal kedatangan fleksibel `08:00–20:00 WIB` (`SchedulingService` & `OrderService`), serta `migrate:fresh --seed` sukses di DB dev. Hasil PHPUnit: **160 passed, 1328 assertions**.
+  - Flutter (`packages/core`, `customer_app`, `mitra_app`): perbaikan bug `MitraProfile.fromJson` unwrapping `data` (`"Gagal mengambil profil Mitra."`), konversi eksplisit WIB `UTC+7` di `BookingSlot`, onboarding pilih layanan setelah register Mitra + akordeon kategori maks 5 jasa, kartu & halaman `Pilih Alamat` gaya Shopee saat checkout, pemilih jam kedatangan fleksibel `08:00–18:00 WIB` (durasi ± 2 jam), serta skrip `scripts/start-demo.ps1` dan preloader HTML. Hasil `flutter analyze`: **No issues found**.
+- Keputusan baru: CR-20, CR-21, CR-22, CR-23 disetujui pemilik proyek dan dicatat di `docs/DECISIONS.md` serta `docs/API_CONTRACT.md`.
+- Bug diketahui: setelah `migrate:fresh --seed`, token Sanctum lama di `localStorage` browser menjadi tidak berlaku (401 otomatis mengarahkan ke login ulang).
+- Berikutnya: 1) Uji coba end-to-end di Chrome (`5001` & `5002`) dengan akun hasil seed baru atau registrasi baru. 2) Siapkan tangkapan layar Manual Book per role untuk presentasi.
 
 ### 2026-11-14 · Alih pengerjaan ChatGPT dan baseline test recovery
 

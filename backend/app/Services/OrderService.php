@@ -37,11 +37,15 @@ class OrderService
         );
         $service = Service::bookable()->findOrFail($data['service_id']);
 
-        // 2. Jadwal: harus tepat salah satu slot, cukup jauh dari sekarang, dan ada mitra eligible
+        // 2. Jadwal (CR-23): fleksibel dalam jam operasional 08:00-20:00 WIB, cukup jauh dari sekarang, dan ada mitra eligible
         $scheduledAt = Carbon::parse($data['scheduled_at'])->setTimezone(config('app.timezone'));
-        $slot = $this->scheduling->findSlot($scheduledAt);
+        $duration = (int) ($quote['duration_minutes'] ?? 120);
+        $slot = $this->scheduling->findSlot($scheduledAt, $duration);
         if (!$slot) {
-            throw new ApiException('Waktu pesanan harus salah satu slot yang tersedia.', 422);
+            throw new ApiException(
+                'Jam kedatangan harus antara pukul 08:00 hingga 18:00 WIB (pengerjaan selesai maksimal pukul 20:00 WIB).',
+                422
+            );
         }
         [$start, $end] = $slot;
 

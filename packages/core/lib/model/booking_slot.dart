@@ -18,15 +18,17 @@ class BookingSlot {
   }
 
   String get label {
-    final startTime = _formatTime(start);
-    final endTime = _formatTime(end);
+    final startTime = _formatWibTime(start);
+    final endTime = _formatWibTime(end);
 
     return '$startTime - $endTime';
   }
 
-  String _formatTime(DateTime dateTime) {
-    final hour = dateTime.hour.toString().padLeft(2, '0');
-    final minute = dateTime.minute.toString().padLeft(2, '0');
+  // Pastikan selalu diformat dalam WIB (UTC+7), bukan UTC mentah.
+  String _formatWibTime(DateTime dateTime) {
+    final wib = dateTime.toUtc().add(const Duration(hours: 7));
+    final hour = wib.hour.toString().padLeft(2, '0');
+    final minute = wib.minute.toString().padLeft(2, '0');
 
     return '$hour:$minute';
   }

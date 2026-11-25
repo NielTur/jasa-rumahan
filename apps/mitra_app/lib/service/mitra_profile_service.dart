@@ -22,15 +22,23 @@ class MitraProfile {
   });
 
   factory MitraProfile.fromJson(Map<String, dynamic> json) {
+    final map = json['data'] is Map
+        ? Map<String, dynamic>.from(json['data'] as Map)
+        : json;
+
     return MitraProfile(
-      userId: json['user_id'] as int,
-      mitraId: json['mitra_id'] as int,
-      fullName: json['full_name'] as String,
-      phone: json['phone'] as String,
-      bio: json['bio'] as String?,
-      serviceArea: json['service_area'] as String?,
-      verificationStatus: json['verification_status'] as String?,
-      isAvailable: json['is_available'] as bool? ?? false,
+      userId: map['user_id'] is num
+          ? (map['user_id'] as num).toInt()
+          : int.tryParse('${map['user_id']}') ?? 0,
+      mitraId: map['mitra_id'] is num
+          ? (map['mitra_id'] as num).toInt()
+          : int.tryParse('${map['mitra_id']}') ?? 0,
+      fullName: map['full_name']?.toString() ?? '-',
+      phone: map['phone']?.toString() ?? '-',
+      bio: map['bio']?.toString(),
+      serviceArea: map['service_area']?.toString(),
+      verificationStatus: map['verification_status']?.toString(),
+      isAvailable: map['is_available'] == true,
     );
   }
 }
@@ -52,11 +60,13 @@ class MitraAvailability {
 
   factory MitraAvailability.fromJson(Map<String, dynamic> json) {
     return MitraAvailability(
-      id: json['id'] as int?,
-      dayOfWeek: json['day_of_week'] as int,
-      startTime: json['start_time'] as String,
-      endTime: json['end_time'] as String,
-      isActive: json['is_active'] as bool? ?? true,
+      id: json['id'] is num ? (json['id'] as num).toInt() : null,
+      dayOfWeek: json['day_of_week'] is num
+          ? (json['day_of_week'] as num).toInt()
+          : int.tryParse('${json['day_of_week']}') ?? 0,
+      startTime: json['start_time']?.toString() ?? '08:00',
+      endTime: json['end_time']?.toString() ?? '20:00',
+      isActive: json['is_active'] != false,
     );
   }
 
@@ -87,7 +97,7 @@ class MitraProfileService {
   }
 
   Future<MitraProfile> updateProfile({
-    required String bio,
+    String? bio,
     required String serviceArea,
     required bool isAvailable,
   }) async {
@@ -95,7 +105,7 @@ class MitraProfileService {
       '/mitra/profile',
       data: {
         'bio': bio,
-        'service_area': serviceArea,
+        'service_area': serviceArea.trim(),
         'is_available': isAvailable,
       },
     );

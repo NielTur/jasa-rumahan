@@ -3,6 +3,7 @@ import 'package:core/core.dart';
 class MitraServiceItem {
   final int id;
   final int categoryId;
+  final String categoryName;
   final String serviceName;
   final String? description;
   final int durationMinutes;
@@ -11,6 +12,7 @@ class MitraServiceItem {
   const MitraServiceItem({
     required this.id,
     required this.categoryId,
+    required this.categoryName,
     required this.serviceName,
     this.description,
     required this.durationMinutes,
@@ -19,12 +21,19 @@ class MitraServiceItem {
 
   factory MitraServiceItem.fromJson(Map<String, dynamic> json) {
     return MitraServiceItem(
-      id: json['id'] as int,
-      categoryId: json['category_id'] as int,
-      serviceName: json['service_name'] as String,
-      description: json['description'] as String?,
-      durationMinutes: json['duration_minutes'] as int,
-      selected: json['selected'] as bool? ?? false,
+      id: json['id'] is num
+          ? (json['id'] as num).toInt()
+          : int.tryParse('${json['id']}') ?? 0,
+      categoryId: json['category_id'] is num
+          ? (json['category_id'] as num).toInt()
+          : int.tryParse('${json['category_id']}') ?? 0,
+      categoryName: json['category_name']?.toString() ?? 'Katalog Jasa',
+      serviceName: json['service_name']?.toString() ?? '-',
+      description: json['description']?.toString(),
+      durationMinutes: json['duration_minutes'] is num
+          ? (json['duration_minutes'] as num).toInt()
+          : int.tryParse('${json['duration_minutes']}') ?? 120,
+      selected: json['selected'] == true,
     );
   }
 }

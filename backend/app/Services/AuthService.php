@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Exceptions\ApiException;
 use App\Models\CustomerAddress;
+use App\Models\MitraAvailability;
 use App\Models\MitraProfile;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -56,13 +57,24 @@ class AuthService
             ]);
 
             // D-15: MITRA_AUTO_APPROVE=true -> langsung approved (dev/demo)
-            MitraProfile::create([
+            $profil = MitraProfile::create([
                 'user_id' => $user->id,
                 'bio' => $data['bio'] ?? null,
                 'service_area' => $data['service_area'] ?? null,
                 'verification_status' => config('marketplace.mitra_auto_approve') ? 'approved' : 'pending',
                 'is_available' => true,
             ]);
+
+            // CR-20: Buat jadwal default 08:00-20:00 setiap hari agar mitra baru langsung siap menerima order
+            for ($hari = 0; $hari <= 6; $hari++) {
+                MitraAvailability::create([
+                    'mitra_id' => $profil->id,
+                    'day_of_week' => $hari,
+                    'start_time' => '08:00:00',
+                    'end_time' => '20:00:00',
+                    'is_active' => true,
+                ]);
+            }
 
             return [$user, $this->createToken($user)];
         });

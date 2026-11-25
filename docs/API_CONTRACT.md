@@ -38,13 +38,13 @@ Jangan mengubah ekspektasi kontrak atau menurunkan kualitas test hanya untuk mem
 
 | Method | Path                      | Akses  | Isi utama                                                                                                                  |
 | ------ | ------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------- |
-| POST   | `/auth/register/customer` | publik | `full_name`, `phone`, `password`, `password_confirmation`, `address` (label, full_address, city?, province?, postal_code?) |
-| POST   | `/auth/register/mitra`    | publik | `full_name`, `phone`, `password`, `password_confirmation`, `bio?`, `service_area?`                                         |
-| POST   | `/auth/login`             | publik | `phone`, `password` → `token`, `user`, `mitra_id?`                                                                         |
-| POST   | `/auth/logout`            | login  |                                                                                                                            |
-| GET    | `/auth/me`                | login  | profil + `mitra_id` jika mitra                                                                                             |
+| POST   | `/auth/register/customer` | publik | `full_name`, `phone`, `password`, `password_confirmation`, `address` (`label` [`Rumah`\|`Apartemen`], `province`, `city`, `full_address`, `postal_code?`, `address_notes?`) |
+| POST   | `/auth/register/mitra`    | publik | `full_name`, `phone`, `password`, `password_confirmation`, `service_area`, `bio?`                                                                                           |
+| POST   | `/auth/login`             | publik | `phone`, `password` → `token`, `user`, `mitra_id?`                                                                                                                          |
+| POST   | `/auth/logout`            | login  |                                                                                                                                                                             |
+| GET    | `/auth/me`                | login  | profil + `primary_address` (customer) + `mitra_id` (mitra)                                                                                                                  |
 
-Catatan: register mitra membuat `users` + `mitra_profiles` dalam satu transaksi. `verification_status` awal mengikuti `MITRA_AUTO_APPROVE` (DECISIONS D-15).
+Catatan: register mitra membuat `users` + `mitra_profiles` + jadwal ketersediaan default 7 hari (`08:00–20:00` WIB, CR-20) dalam satu transaksi. `verification_status` awal mengikuti `MITRA_AUTO_APPROVE` (DECISIONS D-15).
 
 ## 3. Katalog (publik)
 
@@ -63,7 +63,10 @@ Akses pesanan: **login** (pemilik) atau **guest** dengan `order_code` + `phone` 
 
 | Method | Path                                      | Akses              | Isi utama                                                                                                                                                                                             |
 | ------ | ----------------------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| POST   | `/orders`                                 | guest/login        | `service_id`, `property_size_id`, `addons[]`, `scheduled_at`, `customer_name`, `customer_phone`, `service_address`, `address_notes?`, `customer_note?`, `customer_address_id?` → order + `order_code` |
+| GET    | `/customer/addresses`                     | login customer     | daftar buku alamat customer (`Utama` lebih dulu, CR-22)                                                                                                                                               |
+| POST   | `/customer/addresses`                     | login customer     | tambah alamat baru (`label`, `province`, `city`, `full_address`, `address_notes?`, `is_primary?`)                                                                                                     |
+| PUT    | `/customer/addresses/{id}`                | login customer     | ubah alamat milik customer / jadikan alamat utama (`is_primary`)                                                                                                                                      |
+| POST   | `/orders`                                 | guest/login        | `service_id`, `property_size_id`, `addons[]`, `scheduled_at` (jam fleksibel dalam operasional 08:00–20:00 WIB, CR-23), `customer_name`, `customer_phone`, `service_address`, `address_notes?`, `customer_note?`, `customer_address_id?` → order + `order_code` |
 | POST   | `/orders/track`                           | guest              | `order_code`, `phone` → order                                                                                                                                                                         |
 | GET    | `/orders/{order_code}`                    | login (pemilik)    | order                                                                                                                                                                                                 |
 | GET    | `/customer/orders`                        | login customer     | riwayat (paginasi)                                                                                                                                                                                    |
@@ -122,8 +125,8 @@ Guest: `order_code` + `phone` dikirim di setiap request (stateless), dengan thro
 | Method    | Path                                | Isi utama                                                                     |
 | --------- | ----------------------------------- | ----------------------------------------------------------------------------- |
 | GET / PUT | `/mitra/profile`                    | `bio`, `service_area`, `is_available`                                         |
-| GET       | `/mitra/services`                   | semua jasa katalog + flag `selected`                                          |
-| PUT       | `/mitra/services`                   | `service_ids[]` (sinkronisasi `mitra_services`; yang dilepas jadi `inactive`) |
+| GET       | `/mitra/services`                   | semua jasa katalog aktif + `category_name` + flag `selected`                  |
+| PUT       | `/mitra/services`                   | `service_ids[]` (maks 5 jasa per mitra, CR-20; yang dilepas jadi `inactive`)  |
 | GET / PUT | `/mitra/availabilities`             | daftar `day_of_week` (0=Minggu), `start_time`, `end_time`, `is_active`        |
 | GET       | `/mitra/offers`                     | penawaran berstatus `offered` (tanpa telepon/alamat lengkap, DECISIONS D-12)  |
 | POST      | `/mitra/offers/{attempt_id}/accept` | 409 jika sudah diambil/kedaluwarsa/bentrok                                    |
@@ -352,3 +355,10 @@ Error bisnis (401, 403, 404, 409, 422 dari service) hanya punya `success` dan `m
   - `photo`: wajib berkas gambar (`jpg`, `jpeg`, `png`, `webp`, maks 5 MB)
   - `completion_note`: opsional, teks maks 500 karakter
 - Objek `Order` menyertakan `completion_report: { "photo_url": ".../api/orders/{code}/report-photo?sig=...", "note": "..." }` (bernilai `null` sebelum mitra menyelesaikan pekerjaan).
+
+### 10.7 Buku Alamat Customer, Batas 5 Jasa Mitra, dan Jam Kedatangan Fleksibel (CR-20..CR-23)
+
+- `GET /customer/addresses` → `data: [ { "id": 1, "label": "Rumah", "province": "Jawa Barat", "city": "Bekasi", "full_address": "Jl. Ahmad Yani No. 12", "address_notes": "Pagar hijau", "is_primary": true } ]`
+- `POST /customer/addresses` dan `PUT /customer/addresses/{id}` menerima `label` (`Rumah` | `Apartemen`), `province`, `city`, `full_address`, `address_notes?`, `is_primary?`.
+- `PUT /mitra/services` membatasi maksimal **5** layanan aktif per mitra (`422` jika `service_ids` melebihi 5 item).
+- `POST /orders` menerima `scheduled_at` fleksibel pada rentang operasional `08:00–20:00 WIB` (jam kedatangan `08:00–18:00 WIB` untuk durasi pengerjaan ± 120 menit).

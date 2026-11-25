@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CatalogController;
+use App\Http\Controllers\Api\CustomerAddressController;
 use App\Http\Controllers\Api\Dev\SimulatePaidController;
 use App\Http\Controllers\Api\Mitra\AvailabilityController;
 use App\Http\Controllers\Api\Mitra\OfferController;
@@ -58,6 +59,9 @@ Route::post('webhooks/midtrans', MidtransWebhookController::class);
 Route::middleware(['auth:sanctum', 'role:customer'])->group(function () {
     Route::get('customer/orders', [OrderController::class, 'myOrders']);
     Route::get('orders/{order_code}', [OrderController::class, 'show']);
+    Route::get('customer/addresses', [CustomerAddressController::class, 'index']);
+    Route::post('customer/addresses', [CustomerAddressController::class, 'store']);
+    Route::put('customer/addresses/{id}', [CustomerAddressController::class, 'update'])->whereNumber('id');
 });
 
 // Khusus mitra login (P3a: profil, jasa, jadwal. P3b: offers. P3c: order + progres)

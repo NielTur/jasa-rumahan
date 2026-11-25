@@ -18,12 +18,15 @@ class ServiceVisuals {
     if (lower.contains('tree') ||
         lower.contains('pohon') ||
         lower.contains('pangkas') ||
+        lower.contains('ranting') ||
+        lower.contains('tebang') ||
         lower.contains('trim')) {
       return serviceTree;
     }
     if (lower.contains('lawn') ||
         lower.contains('rumput') ||
         lower.contains('taman') ||
+        lower.contains('semak') ||
         lower.contains('kebun')) {
       return serviceLawn;
     }

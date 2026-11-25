@@ -9,8 +9,8 @@ return [
     // D-01: zona waktu bisnis
     'timezone' => env('APP_TIMEZONE', 'Asia/Jakarta'),
 
-    // D-04: batas waktu mitra merespons penawaran (detik)
-    'mitra_response_seconds' => (int) env('MITRA_RESPONSE_SECONDS', 180),
+    // D-04: batas waktu mitra merespons penawaran (detik, default 300 = 5 menit)
+    'mitra_response_seconds' => (int) env('MITRA_RESPONSE_SECONDS', 300),
 
     // D-05: maksimal mitra yang ditawari sebelum order dibatalkan
     'max_mitra_attempts' => (int) env('MAX_MITRA_ATTEMPTS', 3),
