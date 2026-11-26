@@ -4,12 +4,16 @@ class PaymentCheckout {
   final String snapToken;
   final String redirectUrl;
   final String gatewayOrderId;
+  final String clientKey;
+  final bool isProduction;
   final DateTime? expiredAt;
 
   const PaymentCheckout({
     required this.snapToken,
     required this.redirectUrl,
     required this.gatewayOrderId,
+    this.clientKey = '',
+    this.isProduction = false,
     this.expiredAt,
   });
 
@@ -28,6 +32,8 @@ class PaymentCheckout {
       snapToken: data['snap_token']?.toString() ?? '',
       redirectUrl: redirectUrl,
       gatewayOrderId: data['gateway_order_id']?.toString() ?? '',
+      clientKey: data['client_key']?.toString() ?? '',
+      isProduction: data['is_production'] == true,
       expiredAt: DateTime.tryParse(data['expired_at']?.toString() ?? ''),
     );
   }

@@ -16,6 +16,7 @@ class ServiceResource extends JsonResource
             'service_name' => $this->service_name,
             'description' => $this->description,
             'duration_minutes' => $this->duration_minutes,
+            'starting_price' => $this->starting_price !== null ? (int) $this->starting_price : null,
             'addons' => $this->whenLoaded('addons', fn() => $this->addons->map(fn($a) => [
                 'id' => $a->id,
                 'addon_name' => $a->addon_name,

@@ -36,7 +36,7 @@ class OfferController extends Controller
         // Setelah accept, alamat dan telepon customer boleh tampil (D-12)
         return ApiResponse::success(
             (new OrderResource($order))->resolve(),
-            'Pesanan diterima. Menunggu pembayaran customer.'
+            'Pesanan diterima. Silakan bersiap menuju lokasi customer.'
         );
     }
 

@@ -7,10 +7,10 @@
 
 | Item | Isi |
 |---|---|
-| Fase aktif | Alur Penuh Customer–Mitra (D-25) + Revisi Dosen (CR-17..CR-19) + Revisi Kelompok & Uji Manual (CR-20..CR-24) |
-| Terakhir diperbarui | 25 Nov 2026 (sore) |
-| Branch kerja | `feat/full-flow-revisi` |
-| Selesai di sesi ini | Alur 2 tahap Katalog Kategori → Pemilihan Layanan Spesifik di Customer App & Mitra App, posisi kartu Alamat Pengerjaan setelah Jadwal Kedatangan, perbaikan server port 8000 (penghentian proses lama + Apache multi-thread 32 worker + CORS cache 24 jam + lazy-tab Mitra + auto-retry GET di `ApiClient`) untuk menghilangkan timeout & error 404 buku alamat |
+| Fase aktif | Alur Penuh Customer–Mitra (D-25) + Revisi Dosen (CR-17..CR-19) + Revisi Kelompok & Uji Manual (CR-20..CR-25) |
+| Terakhir diperbarui | 26 Nov 2026 |
+| Branch kerja | `feat/flutter-unified` |
+| Selesai di sesi ini | Prioritas matching mitra online (`MatchingService` + `processAllExpired`), tombol Refresh di MitraApp + perbaikan jadwal akun `fatur`, daftar layanan informatif (nama kiri, harga kanan via `starting_price`) di `ServiceDetailPage`, Midtrans Snap Popup (`window.snap.pay`) di tab yang sama + pesan 401 Midtrans jelas, serta peralihan port 8000 dari server lama ke Apache Multi-Thread |
 | Cara menjalankan | Jalankan `powershell -ExecutionPolicy Bypass -File scripts/start-demo.ps1` dari root repo `jasa-rumahan-flutter` |
 
 ## Versi terpasang (isi dari output perintah, jangan menebak)

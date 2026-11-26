@@ -1,24 +1,53 @@
 // File: apps/customer_app/lib/service/payment_redirect_web.dart
 
+import 'dart:async';
+import 'dart:js_interop';
+
 import 'package:web/web.dart' as web;
+
+@JS('openMidtransSnapPopup')
+external void _openMidtransSnapPopup(
+  JSString snapToken,
+  JSString clientKey,
+  JSBoolean isProduction,
+  JSString fallbackUrl,
+  JSFunction onDone,
+);
 
 web.Window? _paymentWindow;
 
 void openBlankPaymentWindow() {
-  // Tab dibuka langsung ketika tombol pembayaran diklik.
-  _paymentWindow = web.window.open('about:blank', '_blank');
+  // Tidak membuka tab kosong karena pembayaran Web memakai Midtrans Snap Popup di tab yang sama.
 }
 
 Future<void> navigatePaymentWindow(String url) async {
-  final target = _paymentWindow;
-  _paymentWindow = null;
+  web.window.open(url, '_blank');
+}
 
-  if (target != null) {
-    target.location.href = url;
-  } else {
-    // Jika popup diblokir, gunakan tab aktif.
-    web.window.location.href = url;
+/// Membuka modal popup resmi Midtrans Snap (window.snap.pay) langsung di atas aplikasi Web.
+Future<String> openMidtransPopup({
+  required String snapToken,
+  required String clientKey,
+  required bool isProduction,
+  required String fallbackUrl,
+}) {
+  final completer = Completer<String>();
+
+  void handleDone(JSString status) {
+    if (!completer.isCompleted) {
+      completer.complete(status.toDart);
+    }
   }
+
+  _openMidtransSnapPopup(
+    snapToken.toJS,
+    clientKey.toJS,
+    isProduction.toJS,
+    fallbackUrl.toJS,
+    handleDone.toJS,
+  );
+
+  return completer.future;
 }
 
 void closePaymentWindow() {

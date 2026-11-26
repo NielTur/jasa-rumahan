@@ -60,6 +60,8 @@ class MidtransPaymentService
                         'redirect_url' => $latest->gateway_payload['redirect_url'] ?? null,
                         'expired_at' => $latest->expired_at?->toIso8601String(),
                         'gateway_order_id' => $latest->gateway_order_id,
+                        'client_key' => (string) config('marketplace.midtrans.client_key'),
+                        'is_production' => (bool) config('marketplace.midtrans.is_production'),
                     ];
                 }
 
@@ -116,6 +118,12 @@ class MidtransPaymentService
                     'gateway_order_id' => $gatewayOrderId,
                     'exception' => $e->getMessage(),
                 ]);
+                if (str_contains($e->getMessage(), '401')) {
+                    throw new ApiException(
+                        'Kunci MIDTRANS_SERVER_KEY di backend/.env ditolak Midtrans (401 Unauthorized). Perbarui Server Key & Client Key Sandbox dari Midtrans Dashboard.',
+                        502
+                    );
+                }
                 throw new ApiException('Transaksi pembayaran gagal dibuat. Silakan coba kembali.', 502);
             }
 
@@ -133,6 +141,8 @@ class MidtransPaymentService
                 'redirect_url' => $snap->redirect_url,
                 'expired_at' => $payment->expired_at?->toIso8601String(),
                 'gateway_order_id' => $payment->gateway_order_id,
+                'client_key' => (string) config('marketplace.midtrans.client_key'),
+                'is_production' => (bool) config('marketplace.midtrans.is_production'),
             ];
         });
     }

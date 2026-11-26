@@ -27,11 +27,9 @@ class ServiceDetailPage extends StatefulWidget {
 
 class _ServiceDetailPageState extends State<ServiceDetailPage> {
   late final CatalogService _catalogService;
-  late ServiceItem _selectedService;
   List<ServiceItem> _availableServices = [];
-  final Map<int, ServiceDetail> _detailCache = {};
 
-  ServiceDetail? _currentDetail;
+  ServiceDetail? _primaryDetail;
   bool _loading = true;
   String? _error;
 
@@ -39,7 +37,6 @@ class _ServiceDetailPageState extends State<ServiceDetailPage> {
   void initState() {
     super.initState();
     _catalogService = widget.catalogService ?? CatalogService();
-    _selectedService = widget.service;
     _availableServices = widget.categoryServices.isNotEmpty
         ? List<ServiceItem>.from(widget.categoryServices)
         : [widget.service];
@@ -53,7 +50,6 @@ class _ServiceDetailPageState extends State<ServiceDetailPage> {
     });
 
     try {
-      // Jika daftar layanan se-kategori belum dikirim dari halaman sebelumnya, muat berdasarkan categoryId.
       if (widget.categoryServices.isEmpty && widget.service.categoryId > 0) {
         final siblings = await _catalogService.getServices(
           categoryId: widget.service.categoryId,
@@ -63,11 +59,11 @@ class _ServiceDetailPageState extends State<ServiceDetailPage> {
         }
       }
 
-      final detail = await _fetchDetail(_selectedService.id);
+      final detail = await _catalogService.getServiceDetail(widget.service.id);
       if (!mounted) return;
 
       setState(() {
-        _currentDetail = detail;
+        _primaryDetail = detail;
         _loading = false;
       });
     } on ApiException catch (e) {
@@ -85,43 +81,22 @@ class _ServiceDetailPageState extends State<ServiceDetailPage> {
     }
   }
 
-  Future<ServiceDetail> _fetchDetail(int serviceId) async {
-    final cached = _detailCache[serviceId];
-    if (cached != null) return cached;
-    final fetched = await _catalogService.getServiceDetail(serviceId);
-    _detailCache[serviceId] = fetched;
-    return fetched;
-  }
-
-  Future<void> _selectSubService(ServiceItem item) async {
-    if (item.id == _selectedService.id && _currentDetail != null) return;
-
-    setState(() {
-      _selectedService = item;
-      _loading = true;
-      _error = null;
-    });
-
-    try {
-      final detail = await _fetchDetail(item.id);
-      if (!mounted) return;
-      setState(() {
-        _currentDetail = detail;
-        _loading = false;
-      });
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.message;
-        _loading = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _error = 'Gagal memuat tarif layanan terpilih.';
-        _loading = false;
-      });
+  int? _startingPriceFor(ServiceItem item, ServiceDetail primaryDetail) {
+    if (item.startingPrice != null && item.startingPrice! > 0) {
+      return item.startingPrice;
     }
+    if (item.id == primaryDetail.id) {
+      int? minPrice;
+      for (final group in primaryDetail.prices) {
+        for (final size in group.sizes) {
+          if (minPrice == null || size.price < minPrice) {
+            minPrice = size.price;
+          }
+        }
+      }
+      return minPrice;
+    }
+    return null;
   }
 
   @override
@@ -133,24 +108,24 @@ class _ServiceDetailPageState extends State<ServiceDetailPage> {
     return Scaffold(
       backgroundColor: AppColors.canvasCream,
       appBar: AppBar(title: Text(title)),
-      body: _loading && _currentDetail == null
+      body: _loading && _primaryDetail == null
           ? const Center(child: CircularProgressIndicator())
-          : _error != null && _currentDetail == null
+          : _error != null && _primaryDetail == null
           ? _MessageState(
               icon: Icons.wifi_off_outlined,
               message: _error!,
               actionLabel: 'Coba lagi',
               onAction: _initialize,
             )
-          : _currentDetail == null
+          : _primaryDetail == null
           ? const _MessageState(
               icon: Icons.info_outline,
               message: 'Detail layanan belum tersedia.',
             )
           : Column(
               children: [
-                Expanded(child: _buildDetail(_currentDetail!)),
-                _buildBookingButton(_currentDetail!),
+                Expanded(child: _buildDetail(_primaryDetail!)),
+                _buildBookingButton(_primaryDetail!),
               ],
             ),
     );
@@ -242,20 +217,10 @@ class _ServiceDetailPageState extends State<ServiceDetailPage> {
           ],
         ),
         const SizedBox(height: 18),
-        if (widget.categoryName != null &&
-            widget.categoryName!.trim().isNotEmpty) ...[
-          Text(
-            widget.categoryName!.toUpperCase(),
-            style: AppTheme.mono(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: AppColors.emeraldActive,
-            ),
-          ),
-          const SizedBox(height: 4),
-        ],
         Text(
-          detail.serviceName,
+          widget.categoryName?.trim().isNotEmpty == true
+              ? widget.categoryName!
+              : detail.serviceName,
           style: Theme.of(context).textTheme.headlineMedium,
         ),
         if (detail.description?.trim().isNotEmpty == true) ...[
@@ -268,110 +233,85 @@ class _ServiceDetailPageState extends State<ServiceDetailPage> {
           ),
         ],
         const SizedBox(height: 22),
-        // Revisi CustAPP #1: Pemilihan layanan jasa di dalamnya sesuai yang disediakan Mitra
+        // Revisi CustAPP #1: Daftar layanan jasa informatif (kiri nama jasa, kanan harga mulai).
         Text(
-          'Pilih Layanan Jasa',
+          'Daftar Layanan Jasa',
           style: Theme.of(context).textTheme.titleMedium,
         ),
         const SizedBox(height: 4),
         Text(
-          'Pilih jenis layanan spesifik yang sesuai dengan keahlian mitra.',
+          'Pilihan jenis layanan dapat ditentukan pada halaman Checkout Pesanan.',
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
             color: AppColors.mutedStone,
           ),
         ),
         const SizedBox(height: 10),
-        ..._availableServices.map(_buildServiceOptionCard),
-        const SizedBox(height: 18),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Tarif Ukuran Properti',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            child: Column(
+              children: _availableServices.asMap().entries.map((entry) {
+                final idx = entry.key;
+                final item = entry.value;
+                final price = _startingPriceFor(item, detail);
+
+                return Column(
+                  children: [
+                    if (idx > 0) const Divider(height: 1),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  item.serviceName,
+                                  style: Theme.of(context).textTheme.labelLarge,
+                                ),
+                                if (item.description != null &&
+                                    item.description!.trim().isNotEmpty) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    item.description!.trim(),
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(color: AppColors.mutedStone),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Text(
+                            price != null
+                                ? 'Mulai ${AppFormatters.currency(price)}'
+                                : 'Lihat di checkout',
+                            style: AppTheme.mono(
+                              fontSize: 13,
+                              color: AppColors.forestDeep,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              }).toList(),
             ),
-            if (_loading)
-              const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-          ],
+          ),
+        ),
+        const SizedBox(height: 18),
+        Text(
+          'Tarif Ukuran Properti (${detail.serviceName})',
+          style: Theme.of(context).textTheme.titleMedium,
         ),
         const SizedBox(height: 10),
         if (detail.prices.isEmpty)
           const _InlineNotice(message: 'Tarif layanan ini belum tersedia.'),
         ...detail.prices.map(_buildPriceGroup),
       ],
-    );
-  }
-
-  Widget _buildServiceOptionCard(ServiceItem item) {
-    final selected = item.id == _selectedService.id;
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => _selectSubService(item),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            color: selected
-                ? AppColors.mintTint.withValues(alpha: 0.65)
-                : Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: selected
-                  ? AppColors.emeraldActive
-                  : AppColors.borderHairline,
-              width: selected ? 1.5 : 1,
-            ),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Icon(
-                  selected
-                      ? Icons.radio_button_checked_rounded
-                      : Icons.radio_button_off_rounded,
-                  size: 20,
-                  color: selected
-                      ? AppColors.emeraldActive
-                      : AppColors.mutedStone,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.serviceName,
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: AppColors.charcoalSlate,
-                      ),
-                    ),
-                    if (item.description != null &&
-                        item.description!.trim().isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        item.description!.trim(),
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: AppColors.mutedStone,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 

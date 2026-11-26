@@ -31,6 +31,11 @@ class CatalogController extends Controller
     public function services(Request $request): JsonResponse
     {
         $data = Service::bookable()
+            ->withMin([
+                'prices as starting_price' => fn($q) => $q->where('is_active', true)
+                    ->whereHas('propertySize', fn($s) => $s->where('is_active', true)
+                        ->whereHas('propertyType', fn($t) => $t->where('is_active', true))),
+            ], 'price')
             ->when(
                 $request->filled('category_id'),
                 fn($q) => $q->where('category_id', $request->integer('category_id'))

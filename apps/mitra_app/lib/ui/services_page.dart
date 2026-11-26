@@ -11,11 +11,13 @@ import '../theme/app_theme.dart';
 class ServicesPage extends StatefulWidget {
   final bool isOnboarding;
   final VoidCallback? onOnboardingCompleted;
+  final int refreshTick;
 
   const ServicesPage({
     super.key,
     this.isOnboarding = false,
     this.onOnboardingCompleted,
+    this.refreshTick = 0,
   });
 
   @override
@@ -38,6 +40,14 @@ class _ServicesPageState extends State<ServicesPage> {
   void initState() {
     super.initState();
     _loadServices();
+  }
+
+  @override
+  void didUpdateWidget(covariant ServicesPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshTick != widget.refreshTick) {
+      _loadServices();
+    }
   }
 
   Future<void> _loadServices() async {

@@ -45,6 +45,20 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
     });
   }
 
+  void _manualRefresh() {
+    setState(() {
+      _refreshTick++;
+    });
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('Memuat ulang data terbaru...'),
+          duration: Duration(seconds: 1),
+        ),
+      );
+  }
+
   void _handleOfferAccepted() {
     setState(() {
       _loadedTabs.add(2);
@@ -72,14 +86,23 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
       _loadedTabs.contains(2)
           ? OrdersPage(refreshTick: _refreshTick)
           : const SizedBox.shrink(),
-      _loadedTabs.contains(3) ? const ServicesPage() : const SizedBox.shrink(),
-      _loadedTabs.contains(4) ? const ProfilePage() : const SizedBox.shrink(),
+      _loadedTabs.contains(3)
+          ? ServicesPage(refreshTick: _refreshTick)
+          : const SizedBox.shrink(),
+      _loadedTabs.contains(4)
+          ? ProfilePage(refreshTick: _refreshTick)
+          : const SizedBox.shrink(),
     ];
 
     return Scaffold(
       appBar: AppBar(
         title: Text(_titles[_selectedIndex]),
         actions: [
+          IconButton(
+            tooltip: 'Muat Ulang',
+            onPressed: _manualRefresh,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
           IconButton(
             tooltip: 'Keluar',
             onPressed: () => widget.onLogout(),

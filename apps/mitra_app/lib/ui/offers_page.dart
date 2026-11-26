@@ -181,8 +181,10 @@ class _OffersPageState extends State<OffersPage> {
           if (_error != null && _offers.isEmpty)
             _MessageCard(message: _error!, action: _loadOffers),
           if (!_loading && _error == null && _offers.isEmpty)
-            const _MessageCard(
+            _MessageCard(
               message: 'Belum ada penawaran masuk saat ini.',
+              action: _loadOffers,
+              actionLabel: 'Muat Ulang Tawaran',
             ),
           ..._offers.map(
             (offer) => Card(
@@ -313,8 +315,13 @@ class _OffersPageState extends State<OffersPage> {
 class _MessageCard extends StatelessWidget {
   final String message;
   final VoidCallback? action;
+  final String actionLabel;
 
-  const _MessageCard({required this.message, this.action});
+  const _MessageCard({
+    required this.message,
+    this.action,
+    this.actionLabel = 'Coba lagi',
+  });
 
   @override
   Widget build(BuildContext context) => Card(
@@ -333,8 +340,14 @@ class _MessageCard extends StatelessWidget {
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodySmall,
           ),
-          if (action != null)
-            TextButton(onPressed: action, child: const Text('Coba lagi')),
+          if (action != null) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: action,
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              label: Text(actionLabel),
+            ),
+          ],
         ],
       ),
     ),

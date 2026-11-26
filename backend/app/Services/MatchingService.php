@@ -146,8 +146,9 @@ class MatchingService
         return $cancelled;
     }
 
-    // D-16: mitra eligible yang belum pernah ditawari. Order aktif paling sedikit di hari itu
-    // lebih dulu, sisanya acak. service_area tidak dipakai di MVP.
+    // D-16: mitra eligible yang belum pernah ditawari.
+    // Prioritaskan mitra yang sedang online/aktif di aplikasi (token Sanctum dipakai <= 10 menit terakhir),
+    // lalu beban order aktif paling sedikit di hari itu, sisanya acak. service_area tidak dipakai di MVP.
     private function nextCandidate(Order $order): ?int
     {
         $slot = $this->scheduling->findSlot($order->scheduled_at);
@@ -171,9 +172,24 @@ class MatchingService
             ->groupBy('mitra_id')
             ->pluck('total', 'mitra_id');
 
+        // Deteksi mitra yang sedang aktif membuka aplikasi Mitra (Sanctum last_used_at <= 10 menit).
+        $onlineMitraIds = DB::table('mitra_profiles')
+            ->join('personal_access_tokens', function ($join) {
+                $join->on('personal_access_tokens.tokenable_id', '=', 'mitra_profiles.user_id')
+                    ->where('personal_access_tokens.tokenable_type', '=', \App\Models\User::class);
+            })
+            ->whereIn('mitra_profiles.id', $candidates)
+            ->where('personal_access_tokens.last_used_at', '>=', now()->subMinutes(10))
+            ->distinct()
+            ->pluck('mitra_profiles.id')
+            ->flip();
+
         return $candidates
             ->shuffle()
-            ->sortBy(fn($id) => $load->get($id, 0))
+            ->sortBy(fn($id) => [
+                $onlineMitraIds->has($id) ? 0 : 1,
+                (int) $load->get($id, 0),
+            ])
             ->values()
             ->first();
     }

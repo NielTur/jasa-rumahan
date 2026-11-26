@@ -26,19 +26,9 @@ class MitraOfferService
     {
         $deadline = $this->deadline();
 
-        // Lazy expiry (B-15): tawaran mitra ini yang sudah lewat batas waktu ditutup,
-        // lalu pencarian dimajukan ke mitra berikutnya. Jadi demo benar tanpa scheduler.
-        OrderMitraAttempt::where('mitra_id', $mitra->id)
-            ->where('status', 'offered')
-            ->where('offered_at', '<=', $deadline)
-            ->pluck('order_id')
-            ->unique()
-            ->each(function ($orderId) {
-                $order = Order::find($orderId);
-                if ($order) {
-                    $this->matching->advance($order);
-                }
-            });
+        // Lazy expiry (B-15): tutup tawaran kedaluwarsa (termasuk pada mitra lain yang offline)
+        // dan majukan pencarian agar mitra yang sedang aktif langsung menerima giliran tanpa scheduler.
+        $this->matching->processAllExpired();
 
         return OrderMitraAttempt::with(['order.service', 'order.propertySize', 'order.addons'])
             ->where('mitra_id', $mitra->id)

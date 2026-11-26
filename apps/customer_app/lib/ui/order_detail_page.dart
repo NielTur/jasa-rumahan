@@ -91,20 +91,32 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
   Future<void> _startPayment() async {
     if (_paymentActionLoading) return;
 
-    openBlankPaymentWindow();
     setState(() => _paymentActionLoading = true);
 
     try {
       final checkout = await _paymentService.createCheckout(widget.orderCode);
 
-      if (!mounted) {
-        closePaymentWindow();
-        return;
-      }
+      if (!mounted) return;
 
-      await navigatePaymentWindow(checkout.redirectUrl);
+      // Buka Midtrans Snap sebagai popup modal di halaman yang sama (tidak pindah tab).
+      final popupResult = await openMidtransPopup(
+        snapToken: checkout.snapToken,
+        clientKey: checkout.clientKey,
+        isProduction: checkout.isProduction,
+        fallbackUrl: checkout.redirectUrl,
+      );
+
+      if (!mounted) return;
+
+      // Segera sinkronkan status pembayaran dengan backend (fallback Status API Midtrans).
+      if (popupResult == 'success' ||
+          popupResult == 'pending' ||
+          popupResult == 'closed' ||
+          popupResult == 'external') {
+        await _paymentService.getStatus(widget.orderCode);
+        await _loadDetail(silent: true);
+      }
     } catch (error) {
-      closePaymentWindow();
       if (!mounted) return;
 
       final msg = error is ApiException ? error.message : error.toString();

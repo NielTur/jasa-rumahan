@@ -94,6 +94,61 @@
       });
       observer.observe(document.body, { childList: true, subtree: true });
     })();
+
+    // Midtrans Snap Popup di tab yang sama (tidak membuka tab baru).
+    window.openMidtransSnapPopup = function (snapToken, clientKey, isProduction, fallbackUrl, onDone) {
+      function finish(status) {
+        if (typeof onDone === 'function') {
+          try { onDone(status); } catch (_) {}
+        }
+      }
+
+      function invokePay() {
+        if (window.snap && typeof window.snap.pay === 'function') {
+          window.snap.pay(snapToken, {
+            onSuccess: function () { finish('success'); },
+            onPending: function () { finish('pending'); },
+            onError: function () { finish('error'); },
+            onClose: function () { finish('closed'); }
+          });
+          return;
+        }
+        if (fallbackUrl) {
+          window.open(fallbackUrl, '_blank');
+        }
+        finish('fallback');
+      }
+
+      if (window.snap && typeof window.snap.pay === 'function') {
+        invokePay();
+        return;
+      }
+
+      if (!clientKey) {
+        if (fallbackUrl) window.open(fallbackUrl, '_blank');
+        finish('fallback');
+        return;
+      }
+
+      var existing = document.getElementById('midtrans-snap-script');
+      if (existing) {
+        existing.addEventListener('load', invokePay, { once: true });
+        return;
+      }
+
+      var script = document.createElement('script');
+      script.id = 'midtrans-snap-script';
+      script.src = isProduction
+        ? 'https://app.midtrans.com/snap/snap.js'
+        : 'https://app.sandbox.midtrans.com/snap/snap.js';
+      script.setAttribute('data-client-key', clientKey);
+      script.onload = invokePay;
+      script.onerror = function () {
+        if (fallbackUrl) window.open(fallbackUrl, '_blank');
+        finish('fallback');
+      };
+      document.head.appendChild(script);
+    };
   </script>
   <!--
     You can customize the "flutter_bootstrap.js" script.

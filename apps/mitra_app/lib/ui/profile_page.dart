@@ -5,7 +5,9 @@ import '../service/mitra_profile_service.dart';
 import '../theme/app_colors.dart';
 
 class ProfilePage extends StatefulWidget {
-  const ProfilePage({super.key});
+  final int refreshTick;
+
+  const ProfilePage({super.key, this.refreshTick = 0});
 
   @override
   State<ProfilePage> createState() => _ProfilePageState();
@@ -39,6 +41,14 @@ class _ProfilePageState extends State<ProfilePage> {
   void initState() {
     super.initState();
     _loadProfile();
+  }
+
+  @override
+  void didUpdateWidget(covariant ProfilePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshTick != widget.refreshTick) {
+      _loadProfile();
+    }
   }
 
   @override

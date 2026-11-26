@@ -11,6 +11,20 @@ Future<void> navigatePaymentWindow(String url) {
   return platform.navigatePaymentWindow(url);
 }
 
+Future<String> openMidtransPopup({
+  required String snapToken,
+  required String clientKey,
+  required bool isProduction,
+  required String fallbackUrl,
+}) {
+  return platform.openMidtransPopup(
+    snapToken: snapToken,
+    clientKey: clientKey,
+    isProduction: isProduction,
+    fallbackUrl: fallbackUrl,
+  );
+}
+
 void closePaymentWindow() {
   platform.closePaymentWindow();
 }

@@ -2,9 +2,7 @@
 
 import 'package:url_launcher/url_launcher.dart';
 
-void openBlankPaymentWindow() {
-  // Tidak diperlukan untuk Android.
-}
+void openBlankPaymentWindow() {}
 
 Future<void> navigatePaymentWindow(String url) async {
   final uri = Uri.tryParse(url);
@@ -20,6 +18,14 @@ Future<void> navigatePaymentWindow(String url) async {
   }
 }
 
-void closePaymentWindow() {
-  // Browser eksternal tidak dikendalikan oleh aplikasi.
+Future<String> openMidtransPopup({
+  required String snapToken,
+  required String clientKey,
+  required bool isProduction,
+  required String fallbackUrl,
+}) async {
+  await navigatePaymentWindow(fallbackUrl);
+  return 'external';
 }
+
+void closePaymentWindow() {}
