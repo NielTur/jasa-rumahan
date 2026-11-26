@@ -3,6 +3,7 @@ import 'package:core/core.dart';
 
 import '../service/auth_service.dart';
 import '../theme/app_colors.dart';
+import 'address_picker_page.dart';
 import 'auth/login_page.dart';
 import 'auth/register_page.dart';
 
@@ -286,7 +287,23 @@ class _AccountPageState extends State<AccountPage> {
 
         _buildMenu(icon: Icons.person_outline, title: 'Informasi Profil'),
 
-        _buildMenu(icon: Icons.location_on_outlined, title: 'Alamat Tersimpan'),
+        _buildMenu(
+          icon: Icons.location_on_outlined,
+          title: 'Alamat Tersimpan',
+          onTap: () async {
+            await Navigator.push<CustomerAddress>(
+              context,
+              MaterialPageRoute(
+                builder: (_) => AddressPickerPage(
+                  initialSelected: profile.primaryAddress,
+                ),
+              ),
+            );
+            if (mounted) {
+              _loadProfile();
+            }
+          },
+        ),
 
         _buildMenu(icon: Icons.receipt_long_outlined, title: 'Riwayat Pesanan'),
 
@@ -307,13 +324,17 @@ class _AccountPageState extends State<AccountPage> {
     );
   }
 
-  Widget _buildMenu({required IconData icon, required String title}) {
+  Widget _buildMenu({
+    required IconData icon,
+    required String title,
+    VoidCallback? onTap,
+  }) {
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: Icon(icon, color: AppColors.emeraldActive),
       title: Text(title),
       trailing: const Icon(Icons.chevron_right_rounded),
-      onTap: () {},
+      onTap: onTap ?? () {},
     );
   }
 

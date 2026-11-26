@@ -19,11 +19,10 @@ class _RegisterPageState extends State<RegisterPage> {
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
 
-  final _addressLabelController = TextEditingController(text: 'Rumah');
-  final _addressController = TextEditingController();
-  final _cityController = TextEditingController();
+  String _selectedLabel = 'Rumah';
   final _provinceController = TextEditingController();
-  final _postalCodeController = TextEditingController();
+  final _cityController = TextEditingController();
+  final _addressController = TextEditingController();
 
   final _authService = AuthService();
 
@@ -31,26 +30,24 @@ class _RegisterPageState extends State<RegisterPage> {
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
 
+  static const List<String> _addressLabels = ['Rumah', 'Apartemen'];
+
   @override
   void dispose() {
     _nameController.dispose();
     _phoneController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
-    _addressLabelController.dispose();
-    _addressController.dispose();
-    _cityController.dispose();
     _provinceController.dispose();
-    _postalCodeController.dispose();
-
+    _cityController.dispose();
+    _addressController.dispose();
     super.dispose();
   }
 
-  String? _requiredValidator(String? value) {
+  String? _requiredValidator(String? value, String fieldName) {
     if (value == null || value.trim().isEmpty) {
-      return 'Bagian ini wajib diisi.';
+      return '$fieldName wajib diisi.';
     }
-
     return null;
   }
 
@@ -94,11 +91,10 @@ class _RegisterPageState extends State<RegisterPage> {
         phone: _phoneController.text.trim(),
         password: _passwordController.text,
         passwordConfirmation: _confirmPasswordController.text,
-        addressLabel: _addressLabelController.text.trim(),
-        fullAddress: _addressController.text.trim(),
-        city: _cityController.text.trim(),
+        addressLabel: _selectedLabel,
         province: _provinceController.text.trim(),
-        postalCode: _postalCodeController.text.trim(),
+        city: _cityController.text.trim(),
+        fullAddress: _addressController.text.trim(),
       );
 
       if (!mounted) return;
@@ -122,7 +118,7 @@ class _RegisterPageState extends State<RegisterPage> {
           ),
         ),
       );
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
@@ -186,26 +182,20 @@ class _RegisterPageState extends State<RegisterPage> {
                   color: AppColors.forestDeep,
                 ),
               ),
-
-              const SizedBox(height: 8),
-
+              const SizedBox(height: 6),
               const Text(
-                'Lengkapi data berikut untuk membuat akun JasaRumahan.',
+                'Lengkapi identitas dan alamat utama pengerjaan layanan.',
                 style: TextStyle(color: AppColors.mutedStone),
               ),
-
-              const SizedBox(height: 28),
-
+              const SizedBox(height: 24),
               _buildField(
                 label: 'Nama Lengkap',
                 controller: _nameController,
                 hint: 'Masukkan nama lengkap',
                 icon: Icons.person_outline,
-                validator: _requiredValidator,
+                validator: (v) => _requiredValidator(v, 'Nama lengkap'),
               ),
-
               const SizedBox(height: 18),
-
               _buildField(
                 label: 'Nomor HP',
                 controller: _phoneController,
@@ -216,71 +206,52 @@ class _RegisterPageState extends State<RegisterPage> {
                   if (value == null || value.trim().isEmpty) {
                     return 'Nomor HP wajib diisi.';
                   }
-
                   if (!RegExp(r'^08[0-9]{8,12}$').hasMatch(value.trim())) {
-                    return 'Format nomor HP tidak valid.';
+                    return 'Format nomor HP tidak valid (awali 08).';
                   }
-
                   return null;
                 },
               ),
-
               const SizedBox(height: 18),
-
               _buildPasswordField(
                 label: 'Password',
                 controller: _passwordController,
                 obscureText: _obscurePassword,
-                onToggle: () {
-                  setState(() {
-                    _obscurePassword = !_obscurePassword;
-                  });
-                },
+                onToggle: () =>
+                    setState(() => _obscurePassword = !_obscurePassword),
                 hint: 'Minimal 8 karakter',
                 validator: (value) {
                   if (value == null || value.isEmpty) {
                     return 'Password wajib diisi.';
                   }
-
                   if (value.length < 8) {
                     return 'Password minimal 8 karakter.';
                   }
-
                   return null;
                 },
               ),
-
               const SizedBox(height: 18),
-
               _buildPasswordField(
                 label: 'Konfirmasi Password',
                 controller: _confirmPasswordController,
                 obscureText: _obscureConfirmPassword,
-                onToggle: () {
-                  setState(() {
-                    _obscureConfirmPassword = !_obscureConfirmPassword;
-                  });
-                },
+                onToggle: () => setState(
+                  () => _obscureConfirmPassword = !_obscureConfirmPassword,
+                ),
                 hint: 'Ulangi password',
                 validator: (value) {
                   if (value == null || value.isEmpty) {
                     return 'Konfirmasi password wajib diisi.';
                   }
-
                   if (value != _passwordController.text) {
                     return 'Password tidak sama.';
                   }
-
                   return null;
                 },
               ),
-
-              const SizedBox(height: 28),
-
+              const SizedBox(height: 26),
               const Divider(),
-
               const SizedBox(height: 16),
-
               Text(
                 'Alamat Customer',
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(
@@ -288,58 +259,61 @@ class _RegisterPageState extends State<RegisterPage> {
                   color: AppColors.forestDeep,
                 ),
               ),
-
               const SizedBox(height: 18),
-
-              _buildField(
-                label: 'Label Alamat',
-                controller: _addressLabelController,
-                hint: 'Contoh: Rumah, Kantor',
-                icon: Icons.label_outline,
-                validator: _requiredValidator,
+              // 1. Label Alamat (Dropdown: Rumah / Apartemen)
+              const Text(
+                'Label Alamat',
+                style: TextStyle(fontWeight: FontWeight.w600),
               ),
-
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: _selectedLabel,
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.label_outline),
+                ),
+                items: _addressLabels
+                    .map(
+                      (item) => DropdownMenuItem<String>(
+                        value: item,
+                        child: Text(item),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _selectedLabel = value);
+                  }
+                },
+              ),
               const SizedBox(height: 18),
-
+              // 2. Provinsi (Wajib)
+              _buildField(
+                label: 'Provinsi',
+                controller: _provinceController,
+                hint: 'Contoh: Jawa Barat',
+                icon: Icons.map_outlined,
+                validator: (v) => _requiredValidator(v, 'Provinsi'),
+              ),
+              const SizedBox(height: 18),
+              // 3. Kota / Kabupaten (Wajib)
+              _buildField(
+                label: 'Kota / Kabupaten',
+                controller: _cityController,
+                hint: 'Contoh: Kab. Bekasi',
+                icon: Icons.location_city_outlined,
+                validator: (v) => _requiredValidator(v, 'Kota / Kabupaten'),
+              ),
+              const SizedBox(height: 18),
+              // 4. Alamat Lengkap (Wajib)
               _buildField(
                 label: 'Alamat Lengkap',
                 controller: _addressController,
-                hint: 'Nama jalan, nomor rumah, RT/RW, kelurahan, kecamatan',
+                hint: 'Nama jalan, blok, nomor rumah, RT/RW, kelurahan, kecamatan',
                 icon: Icons.location_on_outlined,
                 maxLines: 3,
-                validator: _requiredValidator,
+                validator: (v) => _requiredValidator(v, 'Alamat lengkap'),
               ),
-
-              const SizedBox(height: 18),
-
-              _buildField(
-                label: 'Kota / Kabupaten (Opsional)',
-                controller: _cityController,
-                hint: 'Masukkan kota atau kabupaten',
-                icon: Icons.location_city_outlined,
-              ),
-
-              const SizedBox(height: 18),
-
-              _buildField(
-                label: 'Provinsi (Opsional)',
-                controller: _provinceController,
-                hint: 'Masukkan provinsi',
-                icon: Icons.map_outlined,
-              ),
-
-              const SizedBox(height: 18),
-
-              _buildField(
-                label: 'Kode Pos (Opsional)',
-                controller: _postalCodeController,
-                hint: 'Contoh: 17212',
-                icon: Icons.markunread_mailbox_outlined,
-                keyboardType: TextInputType.number,
-              ),
-
-              const SizedBox(height: 30),
-
+              const SizedBox(height: 28),
               ElevatedButton(
                 onPressed: _isLoading ? null : _register,
                 child: _isLoading
@@ -353,7 +327,6 @@ class _RegisterPageState extends State<RegisterPage> {
                       )
                     : const Text('Daftar Sekarang'),
               ),
-
               const SizedBox(height: 20),
             ],
           ),

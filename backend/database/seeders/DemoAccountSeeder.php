@@ -11,7 +11,7 @@ use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
 
 // Akun demo supaya demo tidak bergantung input manual (B-14).
-// Semua password demo: password123  (HANYA untuk demo lokal)
+// Semua password demo: password123 (HANYA untuk demo lokal)
 class DemoAccountSeeder extends Seeder
 {
     public function run(): void
@@ -29,11 +29,11 @@ class DemoAccountSeeder extends Seeder
 
         // --- 2 Customer + alamat utama ---
         $customers = [
-            ['Budi Santoso', '081200000011', 'Jl. Mawar No. 12, Bekasi Timur', 'Bekasi', 'Jawa Barat', '17113'],
-            ['Siti Aminah', '081200000012', 'Jl. Melati No. 5, Bekasi Barat', 'Bekasi', 'Jawa Barat', '17134'],
+            ['Budi Santoso', '081200000011', 'Rumah', 'Jawa Barat', 'Kab. Bekasi', 'Jl. Mawar Blok A3 No. 12, Bekasi Timur'],
+            ['Siti Aminah', '081200000012', 'Apartemen', 'DKI Jakarta', 'Jakarta Timur', 'Apartemen Sentra Timur Tower Green Lt. 8 No. 12'],
         ];
 
-        foreach ($customers as [$nama, $telp, $alamat, $kota, $provinsi, $kodePos]) {
+        foreach ($customers as [$nama, $telp, $label, $provinsi, $kota, $alamat]) {
             $user = User::create([
                 'full_name' => $nama,
                 'phone' => $telp,
@@ -44,26 +44,28 @@ class DemoAccountSeeder extends Seeder
 
             CustomerAddress::create([
                 'customer_id' => $user->id,
-                'address_label' => 'Rumah',
+                'address_label' => $label,
                 'recipient_name' => $nama,
                 'recipient_phone' => $telp,
                 'full_address' => $alamat,
                 'city' => $kota,
                 'province' => $provinsi,
-                'postal_code' => $kodePos,
+                'postal_code' => null,
                 'is_primary' => true,
             ]);
         }
 
-        // --- 3 Mitra (approved) ---
-        $homeCleaning = Service::where('service_name', 'Home Cleaning')->firstOrFail();
-        $lawnMowing = Service::where('service_name', 'Lawn Mowing')->firstOrFail();
-        $treeTrimming = Service::where('service_name', 'Tree Trimming')->firstOrFail();
+        // --- 3 Mitra (approved, masing-masing maks 5 jasa aktif sesuai CR-20) ---
+        $allServices = Service::where('is_active', true)->orderBy('id')->get()->values();
+
+        $slice1 = $allServices->slice(0, 5);
+        $slice2 = $allServices->slice(2, 5);
+        $slice3 = $allServices->slice(0, min(5, $allServices->count()));
 
         $mitras = [
-            ['Andi Pratama', '081200000021', 'Bekasi dan sekitarnya', [$homeCleaning, $lawnMowing]],
-            ['Dewi Lestari', '081200000022', 'Bekasi dan Jakarta Timur', [$homeCleaning, $treeTrimming]],
-            ['Rudi Hartono', '081200000023', 'Bekasi, Bogor, Depok', [$homeCleaning, $lawnMowing, $treeTrimming]],
+            ['Andi Pratama', '081200000021', 'Bekasi dan sekitarnya', $slice1],
+            ['Dewi Lestari', '081200000022', 'Bekasi dan Jakarta Timur', $slice2->isEmpty() ? $slice1 : $slice2],
+            ['Rudi Hartono', '081200000023', 'Bekasi, Bogor, Depok', $slice3],
         ];
 
         foreach ($mitras as [$nama, $telp, $area, $jasaList]) {
@@ -75,16 +77,14 @@ class DemoAccountSeeder extends Seeder
                 'account_status' => 'active',
             ]);
 
-            // mitra_id di seluruh sistem = id dari mitra_profiles ini, bukan users.id (B-11)
             $profil = MitraProfile::create([
                 'user_id' => $user->id,
-                'bio' => 'Mitra demo berpengalaman.',
+                'bio' => null,
                 'service_area' => $area,
                 'verification_status' => 'approved',
                 'is_available' => true,
             ]);
 
-            // Jasa yang disediakan (pivot mitra_services, kolom status wajib diisi)
             foreach ($jasaList as $jasa) {
                 $profil->services()->attach($jasa->id, ['status' => 'active']);
             }

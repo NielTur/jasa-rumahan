@@ -1,3 +1,5 @@
+import 'customer_address.dart';
+
 class CustomerProfile {
   final int userId;
   final String fullName;
@@ -5,6 +7,7 @@ class CustomerProfile {
   final String? email;
   final String role;
   final String? accountStatus;
+  final CustomerAddress? primaryAddress;
 
   const CustomerProfile({
     required this.userId,
@@ -13,9 +16,11 @@ class CustomerProfile {
     required this.role,
     this.email,
     this.accountStatus,
+    this.primaryAddress,
   });
 
   factory CustomerProfile.fromJson(Map<String, dynamic> json) {
+    final rawAddr = json['primary_address'];
     return CustomerProfile(
       userId: json['user_id'] as int,
       fullName: json['full_name'] as String,
@@ -23,6 +28,9 @@ class CustomerProfile {
       email: json['email'] as String?,
       role: json['role'] as String,
       accountStatus: json['account_status'] as String?,
+      primaryAddress: rawAddr is Map
+          ? CustomerAddress.fromJson(Map<String, dynamic>.from(rawAddr))
+          : null,
     );
   }
 }

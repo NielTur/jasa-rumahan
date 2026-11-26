@@ -20,7 +20,6 @@ class OrderService
         private PricingService $pricing,
         private SchedulingService $scheduling,
         private OrderStatusService $status,
-        private MatchingService $matching,
     ) {
     }
 
@@ -36,13 +35,17 @@ class OrderService
             (int) $data['property_size_id'],
             $data['addons'] ?? []
         );
-        $service = Service::findOrFail($data['service_id']);
+        $service = Service::bookable()->findOrFail($data['service_id']);
 
-        // 2. Jadwal: harus tepat salah satu slot, cukup jauh dari sekarang, dan ada mitra eligible
+        // 2. Jadwal (CR-23): fleksibel dalam jam operasional 08:00-20:00 WIB, cukup jauh dari sekarang, dan ada mitra eligible
         $scheduledAt = Carbon::parse($data['scheduled_at'])->setTimezone(config('app.timezone'));
-        $slot = $this->scheduling->findSlot($scheduledAt);
+        $duration = (int) ($quote['duration_minutes'] ?? 120);
+        $slot = $this->scheduling->findSlot($scheduledAt, $duration);
         if (!$slot) {
-            throw new ApiException('Waktu pesanan harus salah satu slot yang tersedia.', 422);
+            throw new ApiException(
+                'Jam kedatangan harus antara pukul 08:00 hingga 18:00 WIB (pengerjaan selesai maksimal pukul 20:00 WIB).',
+                422
+            );
         }
         [$start, $end] = $slot;
 
@@ -115,13 +118,14 @@ class OrderService
                 }
 
                 $this->status->logCreated($order, $user);
-                $this->status->transition($order, OrderStatus::SEARCHING_MITRA, null, 'Mencari mitra.', 'system');
+                // D-25: order baru menunggu pembayaran. TIDAK ada pencarian mitra di sini;
+                // matching baru dipicu webhook/Status API Midtrans setelah payment 'paid'.
+                $this->status->transition($order, OrderStatus::WAITING_PAYMENT, null, 'Menunggu pembayaran.', 'system');
 
                 return $order->fresh();
             });
 
-            // Tawarkan ke mitra pertama (attempt #1), di luar transaksi pembuatan order
-            return $this->matching->advance($order);
+            return $order;
         } finally {
             $lock->release();
         }

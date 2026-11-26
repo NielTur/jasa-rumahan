@@ -24,7 +24,6 @@ class _RegisterPageState extends State<RegisterPage> {
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmationController = TextEditingController();
-  final _bioController = TextEditingController();
   final _areaController = TextEditingController();
 
   final AuthService _authService = AuthService();
@@ -38,7 +37,6 @@ class _RegisterPageState extends State<RegisterPage> {
     _phoneController.dispose();
     _passwordController.dispose();
     _confirmationController.dispose();
-    _bioController.dispose();
     _areaController.dispose();
     super.dispose();
   }
@@ -54,7 +52,6 @@ class _RegisterPageState extends State<RegisterPage> {
         phone: _phoneController.text.trim(),
         password: _passwordController.text,
         passwordConfirmation: _confirmationController.text,
-        bio: _bioController.text.trim(),
         serviceArea: _areaController.text.trim(),
       );
 
@@ -62,7 +59,10 @@ class _RegisterPageState extends State<RegisterPage> {
       widget.onRegisterSuccess(user);
     } on ApiException catch (error) {
       if (!mounted) return;
-      _showMessage(error.message);
+      final validationMsg = error.errors.values
+          .expand((messages) => messages)
+          .join('\n');
+      _showMessage(validationMsg.isNotEmpty ? validationMsg : error.message);
     } catch (_) {
       if (!mounted) return;
       _showMessage('Terjadi kesalahan. Silakan coba lagi.');
@@ -110,9 +110,9 @@ class _RegisterPageState extends State<RegisterPage> {
                         color: AppColors.textPrimary,
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     const Text(
-                      'Lengkapi informasi berikut untuk mendaftar.',
+                      'Daftar sekarang, lalu pilih hingga 5 layanan yang kamu kuasai.',
                       style: TextStyle(color: AppColors.textSecondary),
                     ),
                     const SizedBox(height: 24),
@@ -145,7 +145,7 @@ class _RegisterPageState extends State<RegisterPage> {
                         if (!RegExp(
                           r'^08[0-9]{8,12}$',
                         ).hasMatch(value.trim())) {
-                          return 'Format nomor HP tidak valid.';
+                          return 'Format nomor HP tidak valid (awali 08).';
                         }
                         return null;
                       },
@@ -197,19 +197,18 @@ class _RegisterPageState extends State<RegisterPage> {
                       },
                     ),
                     const SizedBox(height: 16),
-                    _buildField(
-                      controller: _bioController,
-                      label: 'Bio (Opsional)',
-                      hint: 'Ceritakan sedikit tentang diri kamu',
-                      icon: Icons.description_outlined,
-                      maxLines: 3,
-                    ),
-                    const SizedBox(height: 16),
+                    // CR-21: Bio dihapus, Area Layanan wajib diisi
                     _buildField(
                       controller: _areaController,
-                      label: 'Area Layanan (Opsional)',
+                      label: 'Area Layanan',
                       hint: 'Contoh: Bekasi, Jakarta Timur',
                       icon: Icons.location_on_outlined,
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) {
+                          return 'Area layanan wajib diisi.';
+                        }
+                        return null;
+                      },
                     ),
                     const SizedBox(height: 28),
                     ElevatedButton(
@@ -223,7 +222,7 @@ class _RegisterPageState extends State<RegisterPage> {
                                 color: Colors.white,
                               ),
                             )
-                          : const Text('Daftar Sekarang'),
+                          : const Text('Lanjut Pilih Layanan Jasa'),
                     ),
                     const SizedBox(height: 16),
                     TextButton(
@@ -249,7 +248,6 @@ class _RegisterPageState extends State<RegisterPage> {
     TextInputType? keyboardType,
     bool obscureText = false,
     Widget? suffixIcon,
-    int maxLines = 1,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -260,12 +258,10 @@ class _RegisterPageState extends State<RegisterPage> {
           controller: controller,
           keyboardType: keyboardType,
           obscureText: obscureText,
-          maxLines: obscureText ? 1 : maxLines,
           decoration: InputDecoration(
             hintText: hint,
             prefixIcon: Icon(icon),
             suffixIcon: suffixIcon,
-            alignLabelWithHint: maxLines > 1,
           ),
           validator: validator,
         ),

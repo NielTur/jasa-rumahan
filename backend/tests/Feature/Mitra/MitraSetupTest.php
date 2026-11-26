@@ -26,6 +26,7 @@ class MitraSetupTest extends TestCase
             'phone' => $phone,
             'password' => 'rahasia123',
             'password_confirmation' => 'rahasia123',
+            'service_area' => 'Bekasi Timur',
         ])->assertStatus(201);
 
         return [$res->json('data.token'), $res->json('data.mitra_id')];
@@ -48,7 +49,12 @@ class MitraSetupTest extends TestCase
             'phone' => '081300000099',
             'password' => 'rahasia123',
             'password_confirmation' => 'rahasia123',
-            'address' => ['label' => 'Rumah', 'full_address' => 'Jl. Tes No. 1, Bekasi'],
+            'address' => [
+                'label' => 'Rumah',
+                'province' => 'Jawa Barat',
+                'city' => 'Bekasi',
+                'full_address' => 'Jl. Tes No. 1, Bekasi',
+            ],
         ])->assertStatus(201);
 
         $this->withToken($res->json('data.token'))

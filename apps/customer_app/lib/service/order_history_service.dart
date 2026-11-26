@@ -5,7 +5,7 @@ class OrderHistoryService {
 
   /// Mengambil daftar pesanan customer.
   /// Login: mengambil dari server.
-  /// Guest: mengambil berdasarkan identitas lokal.
+  /// Guest: mengambil berdasarkan daftar lokal (terbaru di atas).
   Future<List<Map<String, dynamic>>> getOrders() async {
     final token = await UserInfo.getToken();
 
@@ -51,7 +51,27 @@ class OrderHistoryService {
       }
     }
 
-    return results.reversed.toList();
+    // Urutan guestOrders sudah terbaru di indeks 0.
+    return results;
+  }
+
+  /// Melacak pesanan guest secara manual dengan kode + nomor HP, lalu menyimpannya lokal.
+  Future<Map<String, dynamic>> trackAndSaveGuestOrder({
+    required String orderCode,
+    required String phone,
+  }) async {
+    final cleanCode = orderCode.trim().toUpperCase();
+    final cleanPhone = phone.trim();
+
+    final response = await _apiClient.post(
+      '/orders/track',
+      data: {'order_code': cleanCode, 'phone': cleanPhone},
+    );
+
+    final order = _extractOrder(response.data);
+
+    await UserInfo.saveGuestOrder(orderCode: cleanCode, phone: cleanPhone);
+    return order;
   }
 
   /// Mengambil detail pesanan berdasarkan kode.

@@ -6,6 +6,8 @@ use App\Models\Order;
 use App\Models\Payment;
 use App\Support\OrderStatus;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\Concerns\BuildsMitraFixtures;
 use Tests\TestCase;
 
@@ -102,6 +104,8 @@ class MitraOrderTest extends TestCase
 
     public function test_alur_progres_lengkap_dari_berangkat_sampai_selesai(): void
     {
+        Storage::fake('public');
+
         $a = $this->makeMitra('081300000011');
         $order = $this->makeOrder(null, OrderStatus::CONFIRMED, $a);
         $this->bayarLunas($order);
@@ -115,9 +119,13 @@ class MitraOrderTest extends TestCase
             ->assertJsonPath('data.order_status', 'arrived');
         $this->postJson("/api/mitra/orders/$kode/start")->assertOk()
             ->assertJsonPath('data.order_status', 'in_progress');
-        $this->postJson("/api/mitra/orders/$kode/finish")->assertOk()
+        $this->post("/api/mitra/orders/$kode/finish", [
+            'photo' => UploadedFile::fake()->image('bukti-selesai.jpg', 800, 600),
+            'completion_note' => 'Area ruang tamu dan dapur sudah bersih.',
+        ], ['Accept' => 'application/json'])->assertOk()
             ->assertJsonPath('data.order_status', 'mitra_completed')
-            ->assertJsonPath('data.tracking_stage', 'awaiting_confirmation');
+            ->assertJsonPath('data.tracking_stage', 'awaiting_confirmation')
+            ->assertJsonPath('data.completion_report.note', 'Area ruang tamu dan dapur sudah bersih.');
 
         // Setiap langkah tercatat di riwayat, pelakunya user mitra (users.id, bukan mitra_id)
         $this->assertSame(
@@ -196,15 +204,17 @@ class MitraOrderTest extends TestCase
         $this->assertSame(0, Payment::count());
     }
 
-    public function test_simulate_paid_di_local_membuat_payment_paid_dan_order_confirmed(): void
+    public function test_simulate_paid_di_local_membuat_payment_paid_dan_order_mulai_mencari_mitra(): void
     {
+        // D-25: order waiting_payment belum punya mitra. Setelah dibayar, order masuk searching_mitra
+        // dan langsung ditawarkan ke mitra eligible (sama seperti webhook Midtrans asli).
         $a = $this->makeMitra('081300000011');
-        $order = $this->makeOrder(null, OrderStatus::WAITING_PAYMENT, $a);
+        $order = $this->makeOrder(null, OrderStatus::WAITING_PAYMENT);
 
         $this->modeLocal();
         $this->postJson("/api/dev/orders/{$order->order_code}/simulate-paid")
             ->assertOk()
-            ->assertJsonPath('data.order_status', 'confirmed')
+            ->assertJsonPath('data.order_status', 'searching_mitra')
             ->assertJsonPath('data.payment.payment_status', 'paid')
             ->assertJsonPath('data.payment.amount', 150000);
 
@@ -217,20 +227,35 @@ class MitraOrderTest extends TestCase
         $this->assertDatabaseHas('order_status_histories', [
             'order_id' => $order->id,
             'old_status' => 'waiting_payment',
-            'new_status' => 'confirmed',
+            'new_status' => 'searching_mitra',
             'changed_by_user_id' => null, // sistem
+        ]);
+        $this->assertDatabaseHas('order_mitra_attempts', [
+            'order_id' => $order->id,
+            'mitra_id' => $a->id,
+            'attempt_number' => 1,
+            'status' => 'offered',
         ]);
     }
 
-    public function test_setelah_simulate_paid_mitra_bisa_berangkat(): void
+    public function test_setelah_simulate_paid_mitra_menerima_offer_lalu_bisa_berangkat(): void
     {
         $a = $this->makeMitra('081300000011');
-        $order = $this->makeOrder(null, OrderStatus::WAITING_PAYMENT, $a);
+        $order = $this->makeOrder(null, OrderStatus::WAITING_PAYMENT);
 
         $this->modeLocal();
         $this->postJson("/api/dev/orders/{$order->order_code}/simulate-paid")->assertOk();
 
         $this->loginSebagai($a);
+        $attemptId = $this->getJson('/api/mitra/offers')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->json('data.0.attempt_id');
+
+        $this->postJson("/api/mitra/offers/{$attemptId}/accept")
+            ->assertOk()
+            ->assertJsonPath('data.order_status', 'confirmed');
+
         $this->postJson("/api/mitra/orders/{$order->order_code}/depart")
             ->assertOk()
             ->assertJsonPath('data.order_status', 'on_the_way');
@@ -248,8 +273,8 @@ class MitraOrderTest extends TestCase
 
     public function test_simulate_paid_dua_kali_yang_kedua_ditolak_409(): void
     {
-        $a = $this->makeMitra('081300000011');
-        $order = $this->makeOrder(null, OrderStatus::WAITING_PAYMENT, $a);
+        $this->makeMitra('081300000011'); // supaya ada kandidat dan order tidak langsung dibatalkan
+        $order = $this->makeOrder(null, OrderStatus::WAITING_PAYMENT);
 
         $this->modeLocal();
         $this->postJson("/api/dev/orders/{$order->order_code}/simulate-paid")->assertOk();

@@ -4,8 +4,9 @@ import 'package:flutter/material.dart';
 import '../service/auth_service.dart';
 import '../theme/app_colors.dart';
 import 'login_page.dart';
-import 'register_page.dart';
 import 'main_navigation_page.dart';
+import 'register_page.dart';
+import 'services_page.dart';
 
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
@@ -20,6 +21,7 @@ class _AuthGateState extends State<AuthGate> {
   AuthUser? _user;
   bool _isChecking = true;
   bool _showRegister = false;
+  bool _needsServiceOnboarding = false;
   String? _errorMessage;
 
   @override
@@ -66,12 +68,19 @@ class _AuthGateState extends State<AuthGate> {
     setState(() {
       _user = user;
       _showRegister = false;
+      _needsServiceOnboarding = false;
       _errorMessage = null;
     });
   }
 
+  // CR-20: Setelah registrasi Mitra berhasil, langsung arahkan ke halaman Pilih Layanan Jasa!
   void _handleRegisterSuccess(AuthUser user) {
-    _handleLoginSuccess(user);
+    setState(() {
+      _user = user;
+      _showRegister = false;
+      _needsServiceOnboarding = true;
+      _errorMessage = null;
+    });
   }
 
   Future<void> _logout() async {
@@ -88,6 +97,7 @@ class _AuthGateState extends State<AuthGate> {
     setState(() {
       _user = null;
       _showRegister = false;
+      _needsServiceOnboarding = false;
       _errorMessage = null;
     });
 
@@ -146,6 +156,14 @@ class _AuthGateState extends State<AuthGate> {
     }
 
     if (_user != null) {
+      if (_needsServiceOnboarding) {
+        return ServicesPage(
+          isOnboarding: true,
+          onOnboardingCompleted: () {
+            setState(() => _needsServiceOnboarding = false);
+          },
+        );
+      }
       return MainNavigationPage(user: _user!, onLogout: _logout);
     }
 

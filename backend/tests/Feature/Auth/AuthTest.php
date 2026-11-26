@@ -22,8 +22,9 @@ class AuthTest extends TestCase
             'password_confirmation' => 'rahasia123',
             'address' => [
                 'label' => 'Rumah',
-                'full_address' => 'Jl. Tes No. 1, Bekasi',
+                'province' => 'Jawa Barat',
                 'city' => 'Bekasi',
+                'full_address' => 'Jl. Tes No. 1, Bekasi',
             ],
         ], $override);
     }
@@ -35,6 +36,7 @@ class AuthTest extends TestCase
             'phone' => '081300000011',
             'password' => 'rahasia123',
             'password_confirmation' => 'rahasia123',
+            'service_area' => 'Bekasi dan Jakarta Timur',
         ], $override);
     }
 

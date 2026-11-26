@@ -1,13 +1,27 @@
+import 'dart:async';
+
 import 'package:core/core.dart';
 import 'package:flutter/material.dart';
 
 import '../service/dashboard_service.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
+import 'mitra_chat_page.dart';
+import 'order_detail_page.dart';
 
 class DashboardPage extends StatefulWidget {
   final AuthUser user;
+  final int refreshTick;
+  final bool isActive;
+  final VoidCallback? onOpenOffersTab;
 
-  const DashboardPage({super.key, required this.user});
+  const DashboardPage({
+    super.key,
+    required this.user,
+    this.refreshTick = 0,
+    this.isActive = true,
+    this.onOpenOffersTab,
+  });
 
   @override
   State<DashboardPage> createState() => _DashboardPageState();
@@ -17,6 +31,7 @@ class _DashboardPageState extends State<DashboardPage> {
   final DashboardService _service = DashboardService();
 
   DashboardData? _data;
+  Timer? _pollTimer;
   bool _isLoading = true;
   String? _error;
 
@@ -24,74 +39,77 @@ class _DashboardPageState extends State<DashboardPage> {
   void initState() {
     super.initState();
     _loadDashboard();
+    _pollTimer = Timer.periodic(
+      const Duration(seconds: 8),
+      (_) {
+        if (widget.isActive) {
+          _loadDashboard(silent: true);
+        }
+      },
+    );
   }
 
-  Future<void> _loadDashboard() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
+  @override
+  void didUpdateWidget(covariant DashboardPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isActive && oldWidget.refreshTick != widget.refreshTick) {
+      _loadDashboard(silent: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadDashboard({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    }
 
     try {
       final result = await _service.getDashboardData();
       if (!mounted) return;
-      setState(() => _data = result);
+      setState(() {
+        _data = result;
+        _error = null;
+      });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || silent) return;
       setState(
         () => _error = error is ApiException
             ? error.message
             : 'Gagal mengambil data dashboard.',
       );
     } finally {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted && !silent) setState(() => _isLoading = false);
     }
+  }
+
+  String _initials(String fullName) {
+    final parts = fullName.trim().split(RegExp(r'\s+'));
+    if (parts.isEmpty || parts.first.isEmpty) return 'M';
+    if (parts.length == 1) return parts.first[0].toUpperCase();
+    return '${parts.first[0]}${parts[1][0]}'.toUpperCase();
   }
 
   Map<String, dynamic> _map(dynamic value) =>
       value is Map ? Map<String, dynamic>.from(value) : {};
 
-  String _rupiah(dynamic value) {
-    final number = value is num ? value.toInt() : 0;
-    final digits = number.toString().replaceAllMapped(
-      RegExp(r'\B(?=(\d{3})+(?!\d))'),
-      (_) => '.',
-    );
-    return 'Rp$digits';
-  }
-
-  String _date(dynamic value) {
-    final date = DateTime.tryParse(value?.toString() ?? '')?.toLocal();
-    if (date == null) return 'Jadwal belum tersedia';
-
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'Mei',
-      'Jun',
-      'Jul',
-      'Agu',
-      'Sep',
-      'Okt',
-      'Nov',
-      'Des',
-    ];
-
-    return '${date.day} ${months[date.month - 1]} ${date.year}, '
-        '${date.hour.toString().padLeft(2, '0')}:'
-        '${date.minute.toString().padLeft(2, '0')}';
-  }
-
   String _statusLabel(String status) {
     const labels = {
-      'waiting_payment': 'Menunggu pembayaran',
-      'confirmed': 'Dikonfirmasi',
-      'on_the_way': 'Dalam perjalanan',
-      'arrived': 'Sudah tiba',
-      'in_progress': 'Sedang dikerjakan',
-      'mitra_completed': 'Menunggu konfirmasi selesai',
+      'waiting_payment': 'Menunggu Bayar',
+      'confirmed': 'Siap Berangkat',
+      'on_the_way': 'Dalam Perjalanan',
+      'arrived': 'Tiba di Lokasi',
+      'in_progress': 'Sedang Dikerjakan',
+      'mitra_completed': 'Menunggu Konfirmasi Customer',
+      'completed': 'Selesai',
+      'cancelled': 'Dibatalkan',
     };
     return labels[status] ?? status;
   }
@@ -101,20 +119,10 @@ class _DashboardPageState extends State<DashboardPage> {
     return RefreshIndicator(
       onRefresh: _loadDashboard,
       child: ListView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
         children: [
-          Text(
-            'Halo, ${widget.user.fullName}',
-            style: Theme.of(context).textTheme.headlineMedium,
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Berikut ringkasan aktivitas Mitra kamu.',
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(color: AppColors.textSecondary),
-          ),
-          const SizedBox(height: 24),
+          _buildMitraIdentityHeader(),
+          const SizedBox(height: 18),
           if (_isLoading && _data == null)
             const Padding(
               padding: EdgeInsets.all(48),
@@ -123,89 +131,458 @@ class _DashboardPageState extends State<DashboardPage> {
           else if (_error != null && _data == null)
             _ErrorView(message: _error!, onRetry: _loadDashboard)
           else if (_data != null) ...[
-            if (_error != null)
-              Text(
-                'Pembaruan gagal: $_error',
-                style: const TextStyle(color: AppColors.error),
-              ),
             Row(
               children: [
                 Expanded(
                   child: _SummaryCard(
-                    title: 'Penawaran masuk',
-                    count: _data!.offers.length,
-                    icon: Icons.notifications_active_outlined,
+                    title: 'Tawaran Baru',
+                    value: '${_data!.offers.length}',
+                    highlight: _data!.offers.isNotEmpty,
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 Expanded(
                   child: _SummaryCard(
-                    title: 'Pesanan aktif',
-                    count: _data!.orders.length,
-                    icon: Icons.assignment_outlined,
+                    title: 'Tugas Aktif',
+                    value: '${_data!.orders.length}',
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 28),
-            _sectionTitle('Penawaran Masuk'),
-            if (_data!.offers.isEmpty)
-              const _EmptyView(message: 'Belum ada penawaran baru.')
-            else
-              ..._data!.offers.take(3).map(_offerCard),
-            const SizedBox(height: 24),
-            _sectionTitle('Pesanan Aktif'),
+            if (_data!.offers.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              _buildIncomingOffersBanner(_data!.offers.length),
+            ],
+            const SizedBox(height: 22),
+            Text(
+              'Tugas Aktif Saat Ini',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 10),
             if (_data!.orders.isEmpty)
-              const _EmptyView(message: 'Belum ada pesanan aktif.')
+              const _EmptyView(
+                message: 'Belum ada tugas aktif. Pantau tab Tawaran untuk order baru.',
+              )
             else
-              ..._data!.orders.take(3).map(_orderCard),
+              ..._data!.orders.map(_buildActiveTaskCard),
           ],
         ],
       ),
     );
   }
 
-  Widget _sectionTitle(String title) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: Text(title, style: Theme.of(context).textTheme.titleMedium),
-  );
-
-  Widget _offerCard(Map<String, dynamic> offer) {
-    final service = _map(offer['service']);
-    final property = _map(offer['property_size']);
-    final pricing = _map(offer['pricing']);
-
-    return Card(
-      child: ListTile(
-        contentPadding: const EdgeInsets.all(14),
-        title: Text(service['service_name']?.toString() ?? 'Nama jasa'),
-        subtitle: Text(
-          '${property['size_name'] ?? '-'}\n'
-          '${_date(offer['scheduled_at'])}\n'
-          'Durasi: ${offer['duration_minutes'] ?? '-'} menit',
+  Widget _buildMitraIdentityHeader() {
+    return Row(
+      children: [
+        Container(
+          width: 48,
+          height: 48,
+          decoration: BoxDecoration(
+            color: AppColors.forestDeep,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            _initials(widget.user.fullName),
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w800,
+              fontSize: 16,
+            ),
+          ),
         ),
-        isThreeLine: true,
-        trailing: Text(
-          _rupiah(pricing['total_price']),
-          style: Theme.of(context).textTheme.labelLarge,
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      widget.user.fullName,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  const Icon(
+                    Icons.verified_outlined,
+                    size: 18,
+                    color: AppColors.emeraldActive,
+                  ),
+                ],
+              ),
+              Text(
+                'Mitra HomeCare · ${widget.user.phone}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: AppColors.mintTint,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.power_settings_new_rounded,
+                size: 15,
+                color: AppColors.forestDeep,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                'Siap',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: AppColors.forestDeep,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildIncomingOffersBanner(int count) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: widget.onOpenOffersTab,
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.mintTint.withValues(alpha: 0.7),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.emeraldActive),
+        ),
+        child: Row(
+          children: [
+            const Icon(
+              Icons.notifications_active_rounded,
+              color: AppColors.forestDeep,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Ada $count penawaran order baru siap diambil!',
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  color: AppColors.forestDeep,
+                ),
+              ),
+            ),
+            const Icon(
+              Icons.arrow_forward_ios_rounded,
+              size: 15,
+              color: AppColors.forestDeep,
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _orderCard(Map<String, dynamic> order) {
-    final service = _map(order['service']);
+  Widget _buildActiveTaskCard(Map<String, dynamic> raw) {
+    final order = MitraOrder.fromJson(raw);
+    final payment = _map(raw['payment']);
+    final isPaid = payment['payment_status'] == 'paid';
+
+    final stageIdx = switch (order.orderStatus) {
+      'confirmed' => 0,
+      'on_the_way' || 'arrived' => 1,
+      'in_progress' => 2,
+      'mitra_completed' || 'completed' => 3,
+      _ => 0,
+    };
 
     return Card(
-      child: ListTile(
-        contentPadding: const EdgeInsets.all(14),
-        title: Text(service['service_name']?.toString() ?? 'Nama jasa'),
-        subtitle: Text(
-          '${order['order_code'] ?? '-'}\n'
-          '${_date(order['scheduled_at'])}\n'
-          '${_statusLabel(order['order_status']?.toString() ?? '')}',
+      margin: const EdgeInsets.only(bottom: 14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () async {
+          await Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => OrderDetailPage(orderCode: order.orderCode),
+            ),
+          );
+          if (mounted) _loadDashboard(silent: true);
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'TUGAS AKTIF · #${order.orderCode}',
+                    style: AppTheme.mono(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.mutedStone,
+                    ),
+                  ),
+                  Text(
+                    'Total Layanan',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          order.serviceName,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          order.propertySizeName,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        AppFormatters.currency(order.totalPrice),
+                        style: AppTheme.mono(
+                          fontSize: 16,
+                          color: AppColors.charcoalSlate,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isPaid
+                              ? AppColors.mintTint
+                              : AppColors.surfaceSand,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          isPaid ? 'BAYAR: PAID' : 'MENUNGGU BAYAR',
+                          style: AppTheme.mono(
+                            fontSize: 10,
+                            color: isPaid
+                                ? AppColors.forestDeep
+                                : AppColors.amberWarning,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              if (order.addons.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceSand.withValues(alpha: 0.6),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Add-on: ${order.addons.map((a) => a.name).join(', ')}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: AppColors.charcoalSlate,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '+${AppFormatters.currency(order.addons.fold<int>(0, (s, a) => s + a.subtotal))}',
+                        style: AppTheme.mono(fontSize: 11),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.canvasCream,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.borderHairline),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            order.customerName,
+                            style: Theme.of(context).textTheme.labelLarge,
+                          ),
+                        ),
+                        if (order.scheduledAt != null)
+                          Text(
+                            '${AppFormatters.time(order.scheduledAt!)} WIB',
+                            style: AppTheme.mono(
+                              fontSize: 11,
+                              color: AppColors.mutedStone,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.location_on_outlined,
+                          size: 16,
+                          color: AppColors.emeraldActive,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            order.serviceAddress,
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton.tonalIcon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.mintTint,
+                              foregroundColor: AppColors.forestDeep,
+                            ),
+                            onPressed: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => MitraChatPage(
+                                    orderCode: order.orderCode,
+                                    customerName: order.customerName,
+                                  ),
+                                ),
+                              );
+                            },
+                            icon: const Icon(
+                              Icons.chat_bubble_outline_rounded,
+                              size: 17,
+                            ),
+                            label: const Text('Chat Aplikasi'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.forestDeep,
+                              foregroundColor: Colors.white,
+                            ),
+                            onPressed: () async {
+                              await Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => OrderDetailPage(
+                                    orderCode: order.orderCode,
+                                  ),
+                                ),
+                              );
+                              if (mounted) _loadDashboard(silent: true);
+                            },
+                            icon: const Icon(
+                              Icons.arrow_forward_rounded,
+                              size: 17,
+                            ),
+                            label: const Text('Kelola'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Tahap Pengerjaan',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  Text(
+                    _statusLabel(order.orderStatus),
+                    style: AppTheme.mono(
+                      fontSize: 11,
+                      color: AppColors.forestDeep,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: List.generate(4, (i) {
+                  const labels = ['Siap', 'OTW', 'Kerja', 'Selesai'];
+                  final active = stageIdx >= i;
+                  return Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.only(right: i == 3 ? 0 : 6),
+                      child: Column(
+                        children: [
+                          Container(
+                            height: 5,
+                            decoration: BoxDecoration(
+                              color: active
+                                  ? AppColors.emeraldActive
+                                  : AppColors.surfaceSand,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            labels[i],
+                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: active
+                                  ? AppColors.forestDeep
+                                  : AppColors.mutedStone,
+                              fontWeight:
+                                  active ? FontWeight.w700 : FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+              ),
+            ],
+          ),
         ),
-        isThreeLine: true,
       ),
     );
   }
@@ -213,30 +590,30 @@ class _DashboardPageState extends State<DashboardPage> {
 
 class _SummaryCard extends StatelessWidget {
   final String title;
-  final int count;
-  final IconData icon;
+  final String value;
+  final bool highlight;
 
   const _SummaryCard({
     required this.title,
-    required this.count,
-    required this.icon,
+    required this.value,
+    this.highlight = false,
   });
 
   @override
   Widget build(BuildContext context) {
     return Card(
+      color: highlight ? AppColors.mintTint.withValues(alpha: 0.5) : Colors.white,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, color: AppColors.primary, size: 26),
-            const SizedBox(height: 12),
-            Text(
-              count.toString(),
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
             Text(title, style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 6),
+            Text(
+              value,
+              style: AppTheme.mono(fontSize: 22, color: AppColors.forestDeep),
+            ),
           ],
         ),
       ),
@@ -253,8 +630,14 @@ class _EmptyView extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Center(child: Text(message)),
+        padding: const EdgeInsets.all(22),
+        child: Center(
+          child: Text(
+            message,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
       ),
     );
   }

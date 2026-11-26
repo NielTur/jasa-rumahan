@@ -25,8 +25,7 @@ class AuthService {
     required String phone,
     required String password,
     required String passwordConfirmation,
-    String? bio,
-    String? serviceArea,
+    required String serviceArea,
   }) async {
     final response = await _apiClient.post(
       '/auth/register/mitra',
@@ -35,9 +34,7 @@ class AuthService {
         'phone': phone,
         'password': password,
         'password_confirmation': passwordConfirmation,
-        if (bio != null && bio.trim().isNotEmpty) 'bio': bio,
-        if (serviceArea != null && serviceArea.trim().isNotEmpty)
-          'service_area': serviceArea,
+        'service_area': serviceArea.trim(),
       },
     );
 

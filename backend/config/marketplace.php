@@ -9,13 +9,13 @@ return [
     // D-01: zona waktu bisnis
     'timezone' => env('APP_TIMEZONE', 'Asia/Jakarta'),
 
-    // D-04: batas waktu mitra merespons penawaran (detik)
-    'mitra_response_seconds' => (int) env('MITRA_RESPONSE_SECONDS', 180),
+    // D-04: batas waktu mitra merespons penawaran (detik, default 300 = 5 menit)
+    'mitra_response_seconds' => (int) env('MITRA_RESPONSE_SECONDS', 300),
 
     // D-05: maksimal mitra yang ditawari sebelum order dibatalkan
     'max_mitra_attempts' => (int) env('MAX_MITRA_ATTEMPTS', 3),
 
-    // D-06: batas bayar setelah mitra accept (menit)
+    // D-06/D-29: batas bayar (menit), dihitung sejak order masuk waiting_payment (saat order dibuat)
     'payment_expiry_minutes' => (int) env('PAYMENT_EXPIRY_MINUTES', 30),
 
     // D-07: auto-selesai jika customer tidak konfirmasi (jam)

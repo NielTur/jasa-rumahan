@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Mitra;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\FinishMitraOrderRequest;
 use App\Http\Resources\OrderResource;
 use App\Services\MitraOrderService;
 use App\Support\ApiResponse;
@@ -62,14 +63,19 @@ class OrderController extends Controller
         return $this->progress($request, $orderCode, 'start', 'Pengerjaan dimulai.');
     }
 
-    // POST /mitra/orders/{order_code}/finish: in_progress -> mitra_completed
-    public function finish(Request $request, string $orderCode): JsonResponse
+    // POST /mitra/orders/{order_code}/finish: in_progress -> mitra_completed (CR-18: wajib foto report)
+    public function finish(FinishMitraOrderRequest $request, string $orderCode): JsonResponse
     {
-        return $this->progress(
-            $request,
+        $order = $this->orders->finishWithReport(
+            CurrentMitra::profile($request),
             $orderCode,
-            'finish',
-            'Pekerjaan ditandai selesai. Menunggu konfirmasi customer.'
+            $request->file('photo'),
+            $request->input('completion_note')
+        );
+
+        return ApiResponse::success(
+            (new OrderResource($order))->resolve(),
+            'Laporan foto diterima dan pekerjaan ditandai selesai. Menunggu konfirmasi customer.'
         );
     }
 

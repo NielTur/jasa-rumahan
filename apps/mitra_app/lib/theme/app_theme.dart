@@ -6,6 +6,21 @@ import 'app_colors.dart';
 class AppTheme {
   AppTheme._();
 
+  static TextStyle mono({
+    double fontSize = 14,
+    FontWeight fontWeight = FontWeight.w700,
+    Color color = AppColors.charcoalSlate,
+    double? height,
+  }) {
+    return GoogleFonts.jetBrainsMono(
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      color: color,
+      height: height,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+  }
+
   static ThemeData get lightTheme {
     final baseTheme = ThemeData(
       useMaterial3: true,

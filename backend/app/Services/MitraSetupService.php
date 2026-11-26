@@ -26,8 +26,10 @@ class MitraSetupService
             ->pluck('services.id')
             ->all();
 
-        // CR-16: hanya jasa yang boleh dipesan (aktif dan kategorinya aktif)
-        return Service::bookable()
+        // CR-16 & CR-20: hanya jasa yang boleh dipesan beserta nama kategorinya
+        return Service::with('category')
+            ->bookable()
+            ->orderBy('category_id')
             ->orderBy('id')
             ->get()
             ->each(fn($s) => $s->selected = in_array($s->id, $aktif));

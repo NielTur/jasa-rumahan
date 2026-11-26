@@ -58,15 +58,10 @@ class _ProfilePageState extends State<ProfilePage> {
     });
 
     try {
-      final results = await Future.wait([
-        _service.getProfile(),
-        _service.getAvailabilities(),
-      ]);
+      final profile = await _service.getProfile();
+      final schedules = await _service.getAvailabilities();
 
       if (!mounted) return;
-
-      final profile = results[0] as MitraProfile;
-      final schedules = results[1] as List<MitraAvailability>;
 
       setState(() {
         _profile = profile;
@@ -99,11 +94,15 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _saveProfile() async {
+    if (_areaController.text.trim().isEmpty) {
+      _message('Area layanan wajib diisi.');
+      return;
+    }
+
     setState(() => _isSavingProfile = true);
 
     try {
       final result = await _service.updateProfile(
-        bio: _bioController.text.trim(),
         serviceArea: _areaController.text.trim(),
         isAvailable: _isAvailable,
       );
@@ -289,19 +288,11 @@ class _ProfilePageState extends State<ProfilePage> {
         Text('Informasi Mitra', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 12),
         TextField(
-          controller: _bioController,
-          maxLines: 3,
-          decoration: const InputDecoration(
-            labelText: 'Bio',
-            hintText: 'Ceritakan layanan yang kamu sediakan',
-          ),
-        ),
-        const SizedBox(height: 12),
-        TextField(
           controller: _areaController,
           decoration: const InputDecoration(
-            labelText: 'Area layanan',
-            hintText: 'Contoh: Bogor dan sekitarnya',
+            labelText: 'Area layanan (Wajib)',
+            hintText: 'Contoh: Bekasi dan Jakarta Timur',
+            prefixIcon: Icon(Icons.location_on_outlined),
           ),
         ),
         SwitchListTile(
@@ -316,7 +307,14 @@ class _ProfilePageState extends State<ProfilePage> {
           child: ElevatedButton(
             onPressed: _isSavingProfile ? null : _saveProfile,
             child: _isSavingProfile
-                ? const CircularProgressIndicator()
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
                 : const Text('Simpan Profil'),
           ),
         ),
@@ -367,7 +365,8 @@ class _ProfilePageState extends State<ProfilePage> {
               children: [
                 Expanded(
                   child: DropdownButtonFormField<int>(
-                    value: row.day,
+                    key: ObjectKey(row),
+                    initialValue: row.day,
                     decoration: const InputDecoration(labelText: 'Hari'),
                     items: List.generate(
                       7,

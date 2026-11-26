@@ -126,6 +126,7 @@ class BookingService {
     required String customerName,
     required String customerPhone,
     required String serviceAddress,
+    int? customerAddressId,
     String? addressNotes,
     String? customerNote,
   }) async {
@@ -150,7 +151,7 @@ class BookingService {
         'service_address': serviceAddress.trim(),
         'address_notes': _nullableText(addressNotes),
         'customer_note': _nullableText(customerNote),
-        'customer_address_id': null,
+        'customer_address_id': customerAddressId,
       },
     );
 

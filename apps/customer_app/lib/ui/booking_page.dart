@@ -2,48 +2,71 @@ import 'package:flutter/material.dart';
 import 'package:core/core.dart';
 
 import '../service/booking_service.dart';
+import '../service/catalog_service.dart';
+import '../service/customer_address_service.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
+import 'address_picker_page.dart';
+import 'widgets/service_visuals.dart';
 
 class BookingPage extends StatefulWidget {
   final ServiceDetail detail;
+  final String? categoryName;
+  final List<ServiceItem> categoryServices;
+  final CatalogService? catalogService;
 
-  const BookingPage({super.key, required this.detail});
+  const BookingPage({
+    super.key,
+    required this.detail,
+    this.categoryName,
+    this.categoryServices = const [],
+    this.catalogService,
+  });
 
   @override
   State<BookingPage> createState() => _BookingPageState();
 }
 
 class _BookingPageState extends State<BookingPage> {
-  final _formKey = GlobalKey<FormState>();
   final _bookingService = BookingService();
+  final _addressService = CustomerAddressService();
+  late final CatalogService _catalogService;
 
-  final _nameController = TextEditingController();
-  final _phoneController = TextEditingController();
-  final _addressController = TextEditingController();
   final _addressNotesController = TextEditingController();
   final _customerNoteController = TextEditingController();
 
+  late ServiceDetail _activeDetail;
+  final Map<int, ServiceDetail> _detailCache = {};
+  List<ServiceItem> _availableServices = [];
+
   CustomerProfile? _profile;
+  CustomerAddress? _selectedAddress;
   OrderQuote? _quote;
 
   int? _selectedGroupId;
   ServicePriceSize? _selectedSize;
   final Map<int, int> _addonQuantities = {};
 
-  DateTime _selectedDate = DateUtils.dateOnly(DateTime.now());
-  List<BookingSlot> _slots = [];
-  BookingSlot? _selectedSlot;
+  late DateTime _selectedDate;
+  late TimeOfDay _selectedTime;
 
+  bool _isAuthenticated = false;
   bool _loadingProfile = true;
-  bool _loadingSlots = false;
+  bool _switchingService = false;
   bool _loadingQuote = false;
   bool _submitting = false;
 
-  String? _slotError;
-  String? _profileError;
   int _quoteRequestId = 0;
 
-  List<ServicePriceGroup> get _priceGroups => widget.detail.prices;
+  static const List<TimeOfDay> _quickTimes = [
+    TimeOfDay(hour: 8, minute: 0),
+    TimeOfDay(hour: 10, minute: 0),
+    TimeOfDay(hour: 13, minute: 0),
+    TimeOfDay(hour: 15, minute: 0),
+    TimeOfDay(hour: 17, minute: 0),
+  ];
+
+  List<ServicePriceGroup> get _priceGroups => _activeDetail.prices;
 
   ServicePriceGroup? get _selectedGroup {
     for (final group in _priceGroups) {
@@ -57,100 +80,161 @@ class _BookingPageState extends State<BookingPage> {
   @override
   void initState() {
     super.initState();
+    _catalogService = widget.catalogService ?? CatalogService();
+    _activeDetail = widget.detail;
+    _detailCache[widget.detail.id] = widget.detail;
+    _availableServices = List<ServiceItem>.from(widget.categoryServices);
 
-    if (_priceGroups.isNotEmpty) {
-      final firstGroup = _priceGroups.first;
-      _selectedGroupId = firstGroup.propertyTypeId;
-
-      if (firstGroup.sizes.isNotEmpty) {
-        _selectedSize = firstGroup.sizes.first;
-      }
+    final nowWib = DateTime.now().toUtc().add(const Duration(hours: 7));
+    if (nowWib.hour >= 16) {
+      _selectedDate = DateTime(nowWib.year, nowWib.month, nowWib.day + 1);
+      _selectedTime = const TimeOfDay(hour: 9, minute: 0);
+    } else {
+      _selectedDate = DateTime(nowWib.year, nowWib.month, nowWib.day);
+      final nextHour = (nowWib.hour + 2).clamp(8, 18);
+      _selectedTime = TimeOfDay(hour: nextHour, minute: 0);
     }
 
-    _loadProfile();
-    _loadSlots();
+    _syncInitialPropertySelection(_activeDetail);
+    _initializeCheckoutData();
+  }
 
-    if (_selectedSize != null) {
-      _refreshQuote();
+  void _syncInitialPropertySelection(ServiceDetail detail) {
+    final groups = detail.prices;
+    if (groups.isEmpty) {
+      _selectedGroupId = null;
+      _selectedSize = null;
+      return;
+    }
+
+    // Pertahankan jenis properti & ukuran sebelumnya bila masih tersedia pada jasa baru.
+    final matchingGroup = groups
+        .where((g) => g.propertyTypeId == _selectedGroupId)
+        .firstOrNull;
+    final chosenGroup = matchingGroup ?? groups.first;
+    _selectedGroupId = chosenGroup.propertyTypeId;
+
+    if (chosenGroup.sizes.isEmpty) {
+      _selectedSize = null;
+    } else {
+      final matchingSize = chosenGroup.sizes
+          .where((s) => s.propertySizeId == _selectedSize?.propertySizeId)
+          .firstOrNull;
+      _selectedSize = matchingSize ?? chosenGroup.sizes.first;
+    }
+  }
+
+  Future<void> _initializeCheckoutData() async {
+    await _loadProfileAndAddress();
+    if (!mounted) return;
+
+    if (_availableServices.isEmpty && _activeDetail.categoryId > 0) {
+      try {
+        final siblings = await _catalogService.getServices(
+          categoryId: _activeDetail.categoryId,
+        );
+        if (mounted && siblings.isNotEmpty) {
+          setState(() => _availableServices = siblings);
+        }
+      } catch (_) {}
+    }
+
+    if (_selectedSize != null && mounted) {
+      await _refreshQuote();
     }
   }
 
   @override
   void dispose() {
-    _nameController.dispose();
-    _phoneController.dispose();
-    _addressController.dispose();
     _addressNotesController.dispose();
     _customerNoteController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadProfile() async {
-    try {
-      final profile = await _bookingService.getCustomerProfile();
+  Future<void> _loadProfileAndAddress() async {
+    final token = await UserInfo.getToken();
+    final hasToken = token != null && token.isNotEmpty;
 
+    if (!hasToken) {
       if (!mounted) return;
-
       setState(() {
-        _profile = profile;
+        _isAuthenticated = false;
         _loadingProfile = false;
-
-        if (profile != null) {
-          _nameController.text = profile.fullName;
-          _phoneController.text = profile.phone;
-        }
       });
-    } on ApiException catch (error) {
-      if (!mounted) return;
-
-      setState(() {
-        _loadingProfile = false;
-        _profileError = error.message;
-      });
-    } catch (_) {
-      if (!mounted) return;
-
-      setState(() {
-        _loadingProfile = false;
-        _profileError = 'Profil customer gagal dimuat.';
-      });
+      return;
     }
+
+    setState(() => _isAuthenticated = true);
+
+    CustomerProfile? loadedProfile;
+    CustomerAddress? loadedAddress;
+
+    try {
+      loadedProfile = await _bookingService.getCustomerProfile();
+      loadedAddress = loadedProfile?.primaryAddress;
+    } on ApiException catch (e) {
+      if (e.statusCode == 401 || e.statusCode == 403) {
+        await UserInfo.clearToken();
+        if (!mounted) return;
+        setState(() {
+          _isAuthenticated = false;
+          _profile = null;
+          _selectedAddress = null;
+          _loadingProfile = false;
+        });
+        return;
+      }
+    } catch (_) {}
+
+    // Cadangan: ambil langsung dari buku alamat /api/customer/addresses jika primary_address belum terisi.
+    if (loadedAddress == null) {
+      try {
+        final addresses = await _addressService.getAddresses();
+        if (addresses.isNotEmpty) {
+          loadedAddress = addresses.first;
+        }
+      } catch (_) {}
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _profile = loadedProfile;
+      if (loadedAddress != null) {
+        _selectedAddress = loadedAddress;
+      }
+      _loadingProfile = false;
+    });
   }
 
-  Future<void> _loadSlots() async {
-    setState(() {
-      _loadingSlots = true;
-      _slotError = null;
-      _selectedSlot = null;
-      _slots = [];
-    });
+  Future<void> _switchService(ServiceItem item) async {
+    if (item.id == _activeDetail.id || _switchingService) return;
+
+    setState(() => _switchingService = true);
 
     try {
-      final slots = await _bookingService.getSlots(
-        serviceId: widget.detail.id,
-        date: _selectedDate,
-      );
+      final detail =
+          _detailCache[item.id] ??
+          await _catalogService.getServiceDetail(item.id);
+      _detailCache[item.id] = detail;
 
       if (!mounted) return;
 
       setState(() {
-        _slots = slots.where((slot) => slot.available).toList();
-        _loadingSlots = false;
+        _activeDetail = detail;
+        _addonQuantities.clear();
+        _syncInitialPropertySelection(detail);
+        _switchingService = false;
       });
-    } on ApiException catch (error) {
-      if (!mounted) return;
 
-      setState(() {
-        _slotError = error.message;
-        _loadingSlots = false;
-      });
+      await _refreshQuote();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _switchingService = false);
+      _showMessage(e.message);
     } catch (_) {
       if (!mounted) return;
-
-      setState(() {
-        _slotError = 'Gagal memuat jadwal. Silakan coba lagi.';
-        _loadingSlots = false;
-      });
+      setState(() => _switchingService = false);
+      _showMessage('Gagal memuat detail layanan terpilih.');
     }
   }
 
@@ -166,13 +250,11 @@ class _BookingPageState extends State<BookingPage> {
       return;
     }
 
-    setState(() {
-      _loadingQuote = true;
-    });
+    setState(() => _loadingQuote = true);
 
     try {
       final quote = await _bookingService.getQuote(
-        serviceId: widget.detail.id,
+        serviceId: _activeDetail.id,
         propertySizeId: size.propertySizeId,
         addonQuantities: Map<int, int>.from(_addonQuantities),
       );
@@ -185,28 +267,21 @@ class _BookingPageState extends State<BookingPage> {
       });
     } on ApiException catch (error) {
       if (!mounted || requestId != _quoteRequestId) return;
-
       setState(() {
         _quote = null;
         _loadingQuote = false;
       });
-
       _showMessage(error.message);
     } catch (_) {
       if (!mounted || requestId != _quoteRequestId) return;
-
       setState(() {
         _quote = null;
         _loadingQuote = false;
       });
-
-      _showMessage('Gagal menghitung harga pesanan.');
     }
   }
 
-  void _onGroupChanged(int? groupId) {
-    if (groupId == null) return;
-
+  void _onGroupChanged(int groupId) {
     final group = _priceGroups.firstWhere(
       (item) => item.propertyTypeId == groupId,
     );
@@ -219,155 +294,162 @@ class _BookingPageState extends State<BookingPage> {
     _refreshQuote();
   }
 
-  void _onSizeChanged(int? sizeId) {
-    if (sizeId == null) return;
-
-    final group = _selectedGroup;
-    if (group == null) return;
-
-    final sizes = group.sizes.where((item) => item.propertySizeId == sizeId);
-
-    if (sizes.isEmpty) return;
-
-    setState(() {
-      _selectedSize = sizes.first;
-    });
-
+  void _onSizeChanged(ServicePriceSize size) {
+    setState(() => _selectedSize = size);
     _refreshQuote();
   }
 
-  void _changeAddonQuantity(ServiceAddon addon, int change) {
-    final current = _addonQuantities[addon.id] ?? 0;
-    final updated = (current + change).clamp(0, 99);
-
-    setState(() {
-      if (updated == 0) {
-        _addonQuantities.remove(addon.id);
-      } else {
-        _addonQuantities[addon.id] = updated;
-      }
-    });
-
-    _refreshQuote();
+  void _selectQuickDate(DateTime date) {
+    setState(() => _selectedDate = DateUtils.dateOnly(date));
   }
 
-  Future<void> _pickDate() async {
+  Future<void> _pickCalendarDate() async {
     final today = DateUtils.dateOnly(DateTime.now());
-
     final picked = await showDatePicker(
       context: context,
       initialDate: _selectedDate.isBefore(today) ? today : _selectedDate,
       firstDate: today,
-      lastDate: today.add(const Duration(days: 90)),
+      lastDate: today.add(const Duration(days: 60)),
+    );
+
+    if (picked == null || !mounted) return;
+    _selectQuickDate(picked);
+  }
+
+  Future<void> _pickFlexibleTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _selectedTime,
+      helpText: 'Pilih Jam Kedatangan (08:00 – 18:00 WIB)',
+      builder: (context, child) {
+        return MediaQuery(
+          data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+          child: child!,
+        );
+      },
     );
 
     if (picked == null || !mounted) return;
 
-    setState(() {
-      _selectedDate = DateUtils.dateOnly(picked);
-    });
+    final totalMinutes = picked.hour * 60 + picked.minute;
+    if (totalMinutes < 8 * 60 || totalMinutes > 18 * 60) {
+      _showMessage(
+        'Pilih jam kedatangan antara 08:00 hingga 18:00 WIB (operasional s/d 20:00 WIB).',
+      );
+      return;
+    }
 
-    _loadSlots();
+    setState(() => _selectedTime = picked);
+  }
+
+  Future<void> _openShopeeAddressPicker() async {
+    final isGuest = !_isAuthenticated;
+
+    if (isGuest && _selectedAddress == null) {
+      final created = await Navigator.push<CustomerAddress>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const AddressFormPage(isGuest: true),
+        ),
+      );
+      if (created != null && mounted) {
+        setState(() => _selectedAddress = created);
+      }
+      return;
+    }
+
+    final chosen = await Navigator.push<CustomerAddress>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AddressPickerPage(
+          initialSelected: _selectedAddress,
+          isGuest: isGuest,
+          defaultRecipientName: _profile?.fullName,
+          defaultRecipientPhone: _profile?.phone,
+        ),
+      ),
+    );
+
+    if (chosen != null && mounted) {
+      setState(() => _selectedAddress = chosen);
+    }
+  }
+
+  DateTime _buildScheduledWibInstant() {
+    return DateTime.utc(
+      _selectedDate.year,
+      _selectedDate.month,
+      _selectedDate.day,
+      _selectedTime.hour,
+      _selectedTime.minute,
+    ).subtract(const Duration(hours: 7));
+  }
+
+  String _formatTimeOfDay(TimeOfDay t) {
+    final h = t.hour.toString().padLeft(2, '0');
+    final m = t.minute.toString().padLeft(2, '0');
+    return '$h:$m';
+  }
+
+  String _formatEstimatedFinish(TimeOfDay t) {
+    final duration = _activeDetail.durationMinutes > 0
+        ? _activeDetail.durationMinutes
+        : 120;
+    final total = t.hour * 60 + t.minute + duration;
+    final endH = (total ~/ 60).toString().padLeft(2, '0');
+    final endM = (total % 60).toString().padLeft(2, '0');
+    return '$endH:$endM';
   }
 
   void _showMessage(String message) {
     if (!mounted) return;
-
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _submitOrder() async {
-    if (!_formKey.currentState!.validate()) return;
-
     if (_selectedSize == null) {
       _showMessage('Pilih ukuran properti terlebih dahulu.');
       return;
     }
 
-    if (_selectedSlot == null) {
-      _showMessage('Pilih jadwal pengerjaan terlebih dahulu.');
+    if (_selectedAddress == null) {
+      _showMessage('Pilih atau isi alamat pengerjaan terlebih dahulu.');
+      await _openShopeeAddressPicker();
       return;
     }
 
-    setState(() {
-      _submitting = true;
-    });
+    final addr = _selectedAddress!;
+    final scheduledInstant = _buildScheduledWibInstant();
+
+    setState(() => _submitting = true);
 
     try {
       final result = await _bookingService.createOrder(
-        serviceId: widget.detail.id,
+        serviceId: _activeDetail.id,
         propertySizeId: _selectedSize!.propertySizeId,
         addonQuantities: Map<int, int>.from(_addonQuantities),
-        scheduledAt: _selectedSlot!.start,
-        customerName: _nameController.text,
-        customerPhone: _phoneController.text,
-        serviceAddress: _addressController.text,
+        scheduledAt: scheduledInstant,
+        customerName: addr.recipientName,
+        customerPhone: addr.recipientPhone,
+        serviceAddress: addr.combinedServiceAddress,
+        customerAddressId: addr.id,
         addressNotes: _addressNotesController.text,
         customerNote: _customerNoteController.text,
       );
 
       if (!mounted) return;
-
-      setState(() {
-        _submitting = false;
-      });
-
-      await showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('Pesanan berhasil dibuat'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Pesanan kamu berhasil dikirim dan sedang mencari mitra.',
-              ),
-              const SizedBox(height: 16),
-              const Text('Kode pesanan'),
-              SelectableText(
-                result.orderCode,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 17,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text('Status: ${result.orderStatus}'),
-            ],
-          ),
-          actions: [
-            FilledButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop();
-              },
-              child: const Text('Lihat Pesanan'),
-            ),
-          ],
-        ),
-      );
-
-      if (!mounted) return;
+      setState(() => _submitting = false);
 
       Navigator.of(context).pop(result);
     } on ApiException catch (error) {
       if (!mounted) return;
-
-      setState(() {
-        _submitting = false;
-      });
-
+      setState(() => _submitting = false);
       _showMessage(error.message);
     } catch (_) {
       if (!mounted) return;
-
-      setState(() {
-        _submitting = false;
-      });
-
+      setState(() => _submitting = false);
       _showMessage('Terjadi kesalahan saat membuat pesanan.');
     }
   }
@@ -375,111 +457,300 @@ class _BookingPageState extends State<BookingPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAF8),
-      appBar: AppBar(
-        title: const Text('Pemesanan Jasa'),
-        backgroundColor: Colors.white,
-        foregroundColor: AppColors.forestDeep,
-        elevation: 0,
+      backgroundColor: AppColors.canvasCream,
+      appBar: AppBar(title: const Text('Checkout Pesanan')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+        children: [
+          // 1. Pemilihan Layanan Jasa di dalam kategori (Revisi CustAPP #1)
+          _buildServiceSelectionSection(),
+          const SizedBox(height: 14),
+          // 2. Pilih Ukuran Properti
+          _buildPropertySection(),
+          const SizedBox(height: 14),
+          // 3. Jadwal Kedatangan Fleksibel (08:00 - 20:00 WIB)
+          _buildFlexibleScheduleSection(),
+          const SizedBox(height: 14),
+          // 4. Alamat Pengerjaan diletakkan SETELAH Jadwal Kedatangan (Revisi CustAPP #2)
+          _buildShopeeAddressCard(),
+          const SizedBox(height: 14),
+          // 5. Patokan & Catatan Opsional
+          _buildNotesSection(),
+        ],
       ),
-      body: Form(
-        key: _formKey,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      bottomNavigationBar: _buildStickyBottomBar(),
+    );
+  }
+
+  Widget _buildServiceSelectionSection() {
+    final visualName = widget.categoryName ?? _activeDetail.serviceName;
+    final asset = ServiceVisuals.assetForServiceName(visualName);
+
+    return _sectionCard(
+      title: 'Pilih Layanan Jasa',
+      trailing: _switchingService
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              _buildServiceHeader(),
-              const SizedBox(height: 22),
-              _buildPropertySection(),
-              const SizedBox(height: 22),
-              _buildAddonSection(),
-              const SizedBox(height: 22),
-              _buildScheduleSection(),
-              const SizedBox(height: 22),
-              _buildContactSection(),
-              const SizedBox(height: 22),
-              _buildAddressSection(),
-              const SizedBox(height: 22),
-              _buildPriceSection(),
-            ],
-          ),
-        ),
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          color: Colors.white,
-          child: SizedBox(
-            height: 52,
-            child: FilledButton(
-              onPressed: _submitting ? null : _submitOrder,
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.forestDeep,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
+              AppIllustration(
+                assetPath: asset,
+                width: 54,
+                height: 54,
+                borderRadius: BorderRadius.circular(12),
               ),
-              child: _submitting
-                  ? const SizedBox(
-                      height: 22,
-                      width: 22,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (widget.categoryName != null &&
+                        widget.categoryName!.trim().isNotEmpty)
+                      Text(
+                        widget.categoryName!,
+                        style: AppTheme.mono(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.emeraldActive,
+                        ),
                       ),
-                    )
-                  : const Text(
-                      'Konfirmasi Pesanan',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 15,
+                    Text(
+                      _activeDetail.serviceName,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    Text(
+                      'Mitra Terverifikasi · Durasi ± 2 jam',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppColors.mutedStone,
                       ),
                     ),
-            ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ),
+          if (_availableServices.length > 1) ...[
+            const SizedBox(height: 14),
+            const Divider(height: 1),
+            const SizedBox(height: 12),
+            Text(
+              'Jenis layanan yang tersedia pada katalog ini:',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: AppColors.mutedStone,
+              ),
+            ),
+            const SizedBox(height: 8),
+            ..._availableServices.map((item) {
+              final selected = item.id == _activeDetail.id;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => _switchService(item),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? AppColors.mintTint.withValues(alpha: 0.6)
+                          : AppColors.surfaceSand.withValues(alpha: 0.4),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: selected
+                            ? AppColors.emeraldActive
+                            : AppColors.borderHairline,
+                        width: selected ? 1.5 : 1,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          selected
+                              ? Icons.radio_button_checked_rounded
+                              : Icons.radio_button_off_rounded,
+                          size: 19,
+                          color: selected
+                              ? AppColors.emeraldActive
+                              : AppColors.mutedStone,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            item.serviceName,
+                            style: Theme.of(context).textTheme.labelLarge,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ],
+        ],
       ),
     );
   }
 
-  Widget _buildServiceHeader() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: AppColors.forestDeep,
-        borderRadius: BorderRadius.circular(18),
+  Widget _buildShopeeAddressCard() {
+    if (_loadingProfile) {
+      return const Card(
+        child: Padding(
+          padding: EdgeInsets.all(20),
+          child: Center(child: LinearProgressIndicator()),
+        ),
+      );
+    }
+
+    final addr = _selectedAddress;
+
+    return _sectionCard(
+      title: 'Alamat Pengerjaan',
+      trailing: TextButton(
+        onPressed: _openShopeeAddressPicker,
+        child: Text(addr == null ? 'Pilih / Tambah' : 'Ubah'),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(
-            Icons.home_repair_service_outlined,
-            color: AppColors.sageFresh,
-            size: 30,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            widget.detail.serviceName,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: _openShopeeAddressPicker,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: addr == null
+                ? AppColors.surfaceSand.withValues(alpha: 0.55)
+                : AppColors.mintTint.withValues(alpha: 0.35),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: addr == null
+                  ? AppColors.borderHairline
+                  : AppColors.emeraldActive,
             ),
           ),
-          const SizedBox(height: 8),
-          Text(
-            'Estimasi pengerjaan ${widget.detail.durationMinutes} menit',
-            style: const TextStyle(color: Colors.white70),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Durasi merupakan estimasi dan dapat menyesuaikan kondisi di lokasi.',
-            style: TextStyle(color: Colors.white70, fontSize: 12),
-          ),
-        ],
+          child: addr == null
+              ? Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.mintTint,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.add_location_alt_outlined,
+                        color: AppColors.forestDeep,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Tambah Alamat Pengerjaan',
+                            style: Theme.of(context).textTheme.labelLarge,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Ketuk untuk memilih atau mengisi alamat rumah Anda',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      color: AppColors.mutedStone,
+                    ),
+                  ],
+                )
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(top: 2),
+                      child: Icon(
+                        Icons.location_on_rounded,
+                        color: AppColors.emeraldActive,
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 6,
+                            children: [
+                              Text(
+                                addr.recipientName,
+                                style: Theme.of(context).textTheme.labelLarge,
+                              ),
+                              Text(
+                                '(${addr.recipientPhone})',
+                                style: AppTheme.mono(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppColors.mutedStone,
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.mintTint,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  addr.label,
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.forestDeep,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            addr.fullAddress,
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                          if (addr.regionLine.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              addr.regionLine,
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(color: AppColors.charcoalSlate),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    const Padding(
+                      padding: EdgeInsets.only(top: 14),
+                      child: Icon(
+                        Icons.chevron_right_rounded,
+                        color: AppColors.mutedStone,
+                      ),
+                    ),
+                  ],
+                ),
+        ),
       ),
     );
   }
@@ -488,415 +759,385 @@ class _BookingPageState extends State<BookingPage> {
     final group = _selectedGroup;
 
     return _sectionCard(
-      title: '1. Detail properti',
+      title: 'Pilih Ukuran Properti',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _fieldLabel('Jenis properti'),
-          DropdownButtonFormField<int>(
-            initialValue: _selectedGroupId,
-            isExpanded: true,
-            decoration: _inputDecoration('Pilih jenis properti'),
-            items: _priceGroups.map((group) {
-              return DropdownMenuItem<int>(
-                value: group.propertyTypeId,
-                child: Text(group.typeName),
-              );
-            }).toList(),
-            onChanged: _onGroupChanged,
-          ),
-          const SizedBox(height: 16),
-          _fieldLabel('Ukuran properti'),
-          if (group == null || group.sizes.isEmpty)
-            const Text(
-              'Ukuran properti belum tersedia.',
-              style: TextStyle(color: AppColors.mutedStone),
-            )
-          else
-            DropdownButtonFormField<int>(
-              initialValue: _selectedSize?.propertySizeId,
-              isExpanded: true,
-              decoration: _inputDecoration('Pilih ukuran properti'),
-              items: group.sizes.map((size) {
-                return DropdownMenuItem<int>(
-                  value: size.propertySizeId,
-                  child: Text(size.sizeName),
-                );
-              }).toList(),
-              onChanged: _onSizeChanged,
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAddonSection() {
-    return _sectionCard(
-      title: '2. Layanan tambahan',
-      subtitle: 'Opsional, pilih sesuai kebutuhan.',
-      child: widget.detail.addons.isEmpty
-          ? const Text(
-              'Tidak ada layanan tambahan untuk jasa ini.',
-              style: TextStyle(color: AppColors.mutedStone),
-            )
-          : Column(
-              children: widget.detail.addons.map((addon) {
-                final quantity = _addonQuantities[addon.id] ?? 0;
-
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 9),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              addon.addonName,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            Text(
-                              _formatRupiah(addon.price),
-                              style: const TextStyle(
-                                color: AppColors.mutedStone,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: quantity == 0
-                            ? null
-                            : () => _changeAddonQuantity(addon, -1),
-                        icon: const Icon(Icons.remove_circle_outline),
-                      ),
-                      Text(
-                        '$quantity',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      IconButton(
-                        onPressed: () => _changeAddonQuantity(addon, 1),
-                        icon: const Icon(Icons.add_circle_outline),
-                      ),
-                    ],
-                  ),
-                );
-              }).toList(),
-            ),
-    );
-  }
-
-  Widget _buildScheduleSection() {
-    return _sectionCard(
-      title: '3. Jadwal pengerjaan',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          OutlinedButton.icon(
-            onPressed: _pickDate,
-            icon: const Icon(Icons.calendar_month_outlined),
-            label: Text(_formatDate(_selectedDate)),
-          ),
-          const SizedBox(height: 14),
-          if (_loadingSlots)
-            const Center(child: CircularProgressIndicator())
-          else if (_slotError != null)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(_slotError!, style: const TextStyle(color: Colors.red)),
-                TextButton(
-                  onPressed: _loadSlots,
-                  child: const Text('Muat ulang jadwal'),
-                ),
-              ],
-            )
-          else if (_slots.isEmpty)
-            const Text(
-              'Tidak ada jadwal tersedia pada tanggal ini.',
-              style: TextStyle(color: AppColors.mutedStone),
-            )
-          else
+          if (_priceGroups.length > 1) ...[
             Wrap(
               spacing: 8,
               runSpacing: 8,
-              children: _slots.map((slot) {
-                final selected = _selectedSlot == slot;
-
+              children: _priceGroups.map((item) {
+                final selected = item.propertyTypeId == _selectedGroupId;
                 return ChoiceChip(
-                  label: Text(slot.label),
+                  label: Text(item.typeName),
                   selected: selected,
-                  onSelected: (_) {
-                    setState(() {
-                      _selectedSlot = slot;
-                    });
-                  },
-                  selectedColor: AppColors.mintTint,
+                  onSelected: (_) => _onGroupChanged(item.propertyTypeId),
                 );
               }).toList(),
             ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildContactSection() {
-    return _sectionCard(
-      title: '4. Informasi kontak',
-      subtitle: _profile != null
-          ? 'Data akun terisi otomatis dan tetap bisa diubah.'
-          : 'Isi informasi kontak yang dapat dihubungi.',
-      child: Column(
-        children: [
-          if (_loadingProfile)
-            const LinearProgressIndicator()
-          else if (_profileError != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                _profileError!,
-                style: const TextStyle(
-                  color: AppColors.mutedStone,
-                  fontSize: 12,
-                ),
-              ),
-            ),
-          _textField(
-            controller: _nameController,
-            label: 'Nama lengkap',
-            icon: Icons.person_outline,
-            validator: (value) {
-              if (value == null || value.trim().isEmpty) {
-                return 'Nama lengkap wajib diisi.';
-              }
-              return null;
-            },
-          ),
-          const SizedBox(height: 12),
-          _textField(
-            controller: _phoneController,
-            label: 'Nomor HP',
-            icon: Icons.phone_outlined,
-            keyboardType: TextInputType.phone,
-            validator: (value) {
-              if (value == null || value.trim().isEmpty) {
-                return 'Nomor HP wajib diisi.';
-              }
-              return null;
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAddressSection() {
-    return _sectionCard(
-      title: '5. Alamat pengerjaan',
-      subtitle: 'Alamat harus diisi untuk setiap pemesanan.',
-      child: Column(
-        children: [
-          _textField(
-            controller: _addressController,
-            label: 'Alamat lengkap',
-            icon: Icons.location_on_outlined,
-            maxLines: 3,
-            validator: (value) {
-              if (value == null || value.trim().isEmpty) {
-                return 'Alamat lengkap wajib diisi.';
-              }
-              return null;
-            },
-          ),
-          const SizedBox(height: 12),
-          _textField(
-            controller: _addressNotesController,
-            label: 'Patokan / catatan alamat (opsional)',
-            icon: Icons.signpost_outlined,
-            maxLines: 2,
-          ),
-          const SizedBox(height: 12),
-          _textField(
-            controller: _customerNoteController,
-            label: 'Catatan untuk mitra (opsional)',
-            icon: Icons.notes_outlined,
-            maxLines: 2,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPriceSection() {
-    return _sectionCard(
-      title: '6. Rincian harga',
-      child: _loadingQuote
-          ? const Center(child: CircularProgressIndicator())
-          : _quote == null
-          ? const Text(
-              'Pilih ukuran properti untuk melihat rincian harga.',
-              style: TextStyle(color: AppColors.mutedStone),
+            const SizedBox(height: 12),
+          ],
+          if (group == null || group.sizes.isEmpty)
+            Text(
+              'Ukuran belum tersedia.',
+              style: Theme.of(context).textTheme.bodySmall,
             )
-          : Column(
-              children: [
-                _priceRow('Harga jasa', _quote!.pricing.servicePrice),
-                _priceRow(
-                  'Total layanan tambahan',
-                  _quote!.pricing.addonsTotal,
-                ),
-                const Divider(height: 24),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Total pembayaran',
-                      style: TextStyle(fontWeight: FontWeight.w800),
+          else
+            ...group.sizes.map((size) {
+              final selected =
+                  _selectedSize?.propertySizeId == size.propertySizeId;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => _onSizeChanged(size),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
                     ),
-                    Text(
-                      _formatRupiah(_quote!.pricing.totalPrice),
-                      style: const TextStyle(
-                        color: AppColors.forestDeep,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? AppColors.mintTint.withValues(alpha: 0.55)
+                          : AppColors.surfaceSand.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: selected
+                            ? AppColors.emeraldActive
+                            : AppColors.borderHairline,
+                        width: selected ? 1.5 : 1,
                       ),
                     ),
-                  ],
+                    child: Row(
+                      children: [
+                        Icon(
+                          selected
+                              ? Icons.radio_button_checked_rounded
+                              : Icons.radio_button_off_rounded,
+                          size: 20,
+                          color: selected
+                              ? AppColors.emeraldActive
+                              : AppColors.mutedStone,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            size.sizeName,
+                            style: Theme.of(context).textTheme.labelLarge,
+                          ),
+                        ),
+                        Text(
+                          AppFormatters.currency(size.price),
+                          style: AppTheme.mono(
+                            fontSize: 13,
+                            color: AppColors.forestDeep,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-                const SizedBox(height: 10),
-                const Text(
-                  'Harga dihitung oleh server berdasarkan pilihan jasa, ukuran properti, dan layanan tambahan.',
-                  style: TextStyle(color: AppColors.mutedStone, fontSize: 11),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFlexibleScheduleSection() {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final quickDates = List.generate(5, (i) => today.add(Duration(days: i)));
+    const dayNames = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+
+    return _sectionCard(
+      title: 'Jadwal Kedatangan',
+      trailing: TextButton.icon(
+        onPressed: _pickCalendarDate,
+        icon: const Icon(Icons.calendar_month_outlined, size: 16),
+        label: const Text('Kalender'),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: 62,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: quickDates.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (context, index) {
+                final d = quickDates[index];
+                final selected = DateUtils.isSameDay(d, _selectedDate);
+                return InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => _selectQuickDate(d),
+                  child: Container(
+                    width: 62,
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? AppColors.forestDeep
+                          : AppColors.surfaceSand,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          dayNames[d.weekday % 7],
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: selected
+                                ? Colors.white70
+                                : AppColors.mutedStone,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${d.day}/${d.month}',
+                          style: AppTheme.mono(
+                            fontSize: 13,
+                            color: selected
+                                ? Colors.white
+                                : AppColors.charcoalSlate,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 14),
+          InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: _pickFlexibleTime,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              decoration: BoxDecoration(
+                color: AppColors.mintTint.withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.emeraldActive),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.access_time_filled_rounded,
+                    color: AppColors.forestDeep,
+                    size: 22,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Jam Kedatangan Mitra (Fleksibel)',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: AppColors.forestDeep,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${_formatTimeOfDay(_selectedTime)} WIB  (est. selesai ${_formatEstimatedFinish(_selectedTime)} WIB)',
+                          style: AppTheme.mono(
+                            fontSize: 14,
+                            color: AppColors.forestDeep,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.forestDeep,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Text(
+                      'Pilih Jam',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _quickTimes.map((time) {
+              final selected =
+                  time.hour == _selectedTime.hour &&
+                  time.minute == _selectedTime.minute;
+              return ChoiceChip(
+                label: Text(
+                  _formatTimeOfDay(time),
+                  style: AppTheme.mono(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: selected
+                        ? AppColors.forestDeep
+                        : AppColors.charcoalSlate,
+                  ),
+                ),
+                selected: selected,
+                onSelected: (_) => setState(() => _selectedTime = time),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceSand.withValues(alpha: 0.7),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.info_outline_rounded,
+                  size: 16,
+                  color: AppColors.mutedStone,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Pengerjaan kurang lebih 2 jam · Jam operasional layanan pukul 08:00 – 20:00 WIB.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AppColors.charcoalSlate,
+                    ),
+                  ),
                 ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNotesSection() {
+    return _sectionCard(
+      title: 'Catatan Tambahan',
+      child: Column(
+        children: [
+          TextField(
+            controller: _addressNotesController,
+            decoration: const InputDecoration(
+              labelText: 'Patokan rumah (opsional)',
+              hintText: 'Contoh: Pagar hitam samping warung',
+              prefixIcon: Icon(Icons.signpost_outlined),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _customerNoteController,
+            decoration: const InputDecoration(
+              labelText: 'Catatan fokus pengerjaan (opsional)',
+              prefixIcon: Icon(Icons.notes_rounded),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStickyBottomBar() {
+    final total = _quote?.pricing.totalPrice ?? _selectedSize?.price ?? 0;
+
+    return SafeArea(
+      top: false,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          border: Border(top: BorderSide(color: AppColors.borderHairline)),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Total Pembayaran',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 2),
+                  _loadingQuote
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Text(
+                          AppFormatters.currency(total),
+                          style: AppTheme.mono(
+                            fontSize: 18,
+                            color: AppColors.forestDeep,
+                          ),
+                        ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            SizedBox(
+              height: 50,
+              child: FilledButton(
+                onPressed: _submitting ? null : _submitOrder,
+                child: _submitting
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text('Lanjut ke Pembayaran'),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
   Widget _sectionCard({
     required String title,
-    String? subtitle,
+    Widget? trailing,
     required Widget child,
   }) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(17),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE7ECE8)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: const TextStyle(
-              color: AppColors.forestDeep,
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(title, style: Theme.of(context).textTheme.titleMedium),
+                ?trailing,
+              ],
             ),
-          ),
-          if (subtitle != null) ...[
-            const SizedBox(height: 5),
-            Text(
-              subtitle,
-              style: const TextStyle(color: AppColors.mutedStone, fontSize: 12),
-            ),
+            const SizedBox(height: 12),
+            child,
           ],
-          const SizedBox(height: 16),
-          child,
-        ],
+        ),
       ),
     );
-  }
-
-  Widget _fieldLabel(String label) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
-    );
-  }
-
-  InputDecoration _inputDecoration(String hint) {
-    return InputDecoration(
-      hintText: hint,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 13, vertical: 14),
-    );
-  }
-
-  Widget _textField({
-    required TextEditingController controller,
-    required String label,
-    required IconData icon,
-    TextInputType? keyboardType,
-    int maxLines = 1,
-    String? Function(String?)? validator,
-  }) {
-    return TextFormField(
-      controller: controller,
-      keyboardType: keyboardType,
-      maxLines: maxLines,
-      validator: validator,
-      decoration: _inputDecoration(
-        label,
-      ).copyWith(prefixIcon: Icon(icon), alignLabelWithHint: maxLines > 1),
-    );
-  }
-
-  Widget _priceRow(String label, int amount) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [Text(label), Text(_formatRupiah(amount))],
-      ),
-    );
-  }
-
-  String _formatRupiah(int amount) {
-    final digits = amount.toString();
-    final result = StringBuffer();
-
-    for (var index = 0; index < digits.length; index++) {
-      if (index > 0 && (digits.length - index) % 3 == 0) {
-        result.write('.');
-      }
-      result.write(digits[index]);
-    }
-
-    return 'Rp $result';
-  }
-
-  String _formatDate(DateTime date) {
-    const days = [
-      'Senin',
-      'Selasa',
-      'Rabu',
-      'Kamis',
-      'Jumat',
-      'Sabtu',
-      'Minggu',
-    ];
-    const months = [
-      'Januari',
-      'Februari',
-      'Maret',
-      'April',
-      'Mei',
-      'Juni',
-      'Juli',
-      'Agustus',
-      'September',
-      'Oktober',
-      'November',
-      'Desember',
-    ];
-
-    return '${days[date.weekday - 1]}, ${date.day} '
-        '${months[date.month - 1]} ${date.year}';
   }
 }

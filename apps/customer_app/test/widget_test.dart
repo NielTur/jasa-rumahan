@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:core/core.dart';
 import 'package:customer_app/main.dart';
 import 'package:customer_app/service/catalog_service.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class FakeCatalogService extends CatalogService {
@@ -29,6 +30,7 @@ void main() {
   // Penyimpanan lokal dipalsukan supaya halaman Pesanan tidak menunggu
   // SharedPreferences asli (yang tidak tersedia di lingkungan tes).
   setUp(() {
+    GoogleFonts.config.allowRuntimeFetching = false;
     SharedPreferences.setMockInitialValues({});
   });
 
@@ -36,10 +38,13 @@ void main() {
     return MyApp(catalogService: FakeCatalogService());
   }
 
-  testWidgets('Customer App menampilkan halaman beranda', (tester) async {
+  testWidgets('Customer App menampilkan halaman beranda dengan promo', (
+    tester,
+  ) async {
     await tester.pumpWidget(createTestApp());
     await tester.pumpAndSettle();
 
+    expect(find.text('Promo Spesial'), findsOneWidget);
     expect(find.text('Pilih layanan'), findsOneWidget);
     expect(find.text('Bersih-bersih rumah'), findsOneWidget);
     expect(find.text('Beranda'), findsOneWidget);

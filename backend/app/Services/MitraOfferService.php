@@ -44,7 +44,10 @@ class MitraOfferService
             ->where('mitra_id', $mitra->id)
             ->where('status', 'offered')
             ->where('offered_at', '>', $deadline)
-            ->whereHas('order', fn($q) => $q->where('order_status', OrderStatus::SEARCHING_MITRA))
+            // D-25: hanya order yang sudah dibayar (payment paid) yang boleh tampil di mitra
+            ->whereHas('order', fn($q) => $q
+                ->where('order_status', OrderStatus::SEARCHING_MITRA)
+                ->whereHas('payments', fn($p) => $p->where('payment_status', 'paid')))
             ->orderBy('offered_at')
             ->get();
     }
@@ -75,6 +78,10 @@ class MitraOfferService
             if ($order->mitra_id !== null) {
                 throw new ApiException('Pesanan sudah diambil mitra lain.', 409);
             }
+            // D-25: cek ulang pembayaran di dalam kunci. Order yang belum dibayar tidak boleh diambil.
+            if (!$order->payments()->where('payment_status', 'paid')->exists()) {
+                throw new ApiException('Pesanan belum dibayar customer.', 409);
+            }
 
             // Cek ulang tawaran: masih offered dan belum kedaluwarsa
             if ($attempt->status !== 'offered') {
@@ -102,10 +109,11 @@ class MitraOfferService
             $order->mitra_id = $profile->id;
             $order->save();
 
-            // Status hanya berubah lewat OrderStatusService (B-4)
+            // Status hanya berubah lewat OrderStatusService (B-4).
+            // D-25: pembayaran sudah lunas sebelum matching, jadi accept langsung confirmed.
             return $this->status->transition(
                 $order,
-                OrderStatus::WAITING_PAYMENT,
+                OrderStatus::CONFIRMED,
                 $profile->user,
                 'Mitra menerima pesanan.',
                 'mitra'

@@ -59,7 +59,27 @@ class OrderResource extends JsonResource
                 'payment_method' => $payment->payment_method,
                 'expired_at' => $payment->expired_at?->toIso8601String(),
             ] : null,
+            // CR-18: laporan bukti foto pengerjaan oleh mitra
+            'completion_report' => $this->completion_photo_path ? [
+                'photo_url' => self::reportPhotoUrl($request, $this->order_code, $this->completion_photo_path),
+                'note' => $this->completion_note,
+            ] : null,
             'created_at' => $this->created_at->toIso8601String(),
         ];
+    }
+
+    public static function reportPhotoSignature(string $orderCode, string $photoPath): string
+    {
+        $secret = (string) config('app.key', 'jasa-rumahan-report');
+
+        return substr(hash_hmac('sha256', strtoupper($orderCode) . '|' . $photoPath, $secret), 0, 24);
+    }
+
+    public static function reportPhotoUrl(Request $request, string $orderCode, string $photoPath): string
+    {
+        $host = $request->getSchemeAndHttpHost() ?: rtrim((string) config('app.url', 'http://127.0.0.1:8000'), '/');
+        $sig = self::reportPhotoSignature($orderCode, $photoPath);
+
+        return "{$host}/api/orders/{$orderCode}/report-photo?sig={$sig}";
     }
 }

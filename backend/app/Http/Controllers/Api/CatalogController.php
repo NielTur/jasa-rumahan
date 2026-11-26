@@ -15,12 +15,13 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 // Katalog publik (tanpa login). Hanya data aktif yang tampil.
-// Jasa tampil hanya kalau jasa aktif DAN kategorinya aktif (CR-16, Service::bookable()).
 class CatalogController extends Controller
 {
     public function categories(): JsonResponse
     {
-        $data = ServiceCategory::where('is_active', true)->orderBy('id')->get();
+        $data = ServiceCategory::where('is_active', true)
+            ->orderBy('id')
+            ->get();
 
         return ApiResponse::success(
             $data->map(fn($c) => (new ServiceCategoryResource($c))->resolve())->all()
@@ -30,12 +31,15 @@ class CatalogController extends Controller
     public function services(Request $request): JsonResponse
     {
         $data = Service::bookable()
-            ->when($request->filled('category_id'), fn($q) => $q->where('category_id', $request->integer('category_id')))
+            ->when(
+                $request->filled('category_id'),
+                fn($q) => $q->where('category_id', $request->integer('category_id'))
+            )
             ->orderBy('id')
             ->get();
 
         return ApiResponse::success(
-            $data->map(fn($s) => (new ServiceResource($s))->resolve())->all()
+            $data->map(fn($service) => (new ServiceResource($service))->resolve())->all()
         );
     }
 

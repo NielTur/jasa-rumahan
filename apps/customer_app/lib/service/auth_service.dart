@@ -26,10 +26,9 @@ class AuthService {
     required String password,
     required String passwordConfirmation,
     required String addressLabel,
+    required String province,
+    required String city,
     required String fullAddress,
-    String? city,
-    String? province,
-    String? postalCode,
   }) async {
     final response = await _apiClient.post(
       '/auth/register/customer',
@@ -40,12 +39,9 @@ class AuthService {
         'password_confirmation': passwordConfirmation,
         'address': {
           'label': addressLabel,
-          'full_address': fullAddress,
-          if (city != null && city.trim().isNotEmpty) 'city': city,
-          if (province != null && province.trim().isNotEmpty)
-            'province': province,
-          if (postalCode != null && postalCode.trim().isNotEmpty)
-            'postal_code': postalCode,
+          'province': province.trim(),
+          'city': city.trim(),
+          'full_address': fullAddress.trim(),
         },
       },
     );

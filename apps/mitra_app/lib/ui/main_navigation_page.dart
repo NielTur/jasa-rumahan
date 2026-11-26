@@ -10,6 +10,7 @@ import 'services_page.dart';
 class MainNavigationPage extends StatefulWidget {
   final AuthUser user;
   final Future<void> Function() onLogout;
+
   const MainNavigationPage({
     super.key,
     required this.user,
@@ -22,22 +23,57 @@ class MainNavigationPage extends StatefulWidget {
 
 class _MainNavigationPageState extends State<MainNavigationPage> {
   int _selectedIndex = 0;
+  int _refreshTick = 0;
+
+  /// Lazy-load tab agar saat pertama kali membuka Mitra App tidak menembakkan
+  /// 5 halaman API secara bersamaan (mencegah antrean & timeout server lokal).
+  final Set<int> _loadedTabs = {0};
+
   static const _titles = [
-    'Beranda',
-    'Penawaran',
-    'Pesanan',
-    'Layanan',
-    'Profil',
+    'Beranda Mitra',
+    'Tawaran Masuk',
+    'Tugas Pesanan',
+    'Layanan Saya',
+    'Profil & Jadwal',
   ];
+
+  void _selectTab(int index) {
+    setState(() {
+      _selectedIndex = index;
+      _loadedTabs.add(index);
+      _refreshTick++;
+    });
+  }
+
+  void _handleOfferAccepted() {
+    setState(() {
+      _loadedTabs.add(2);
+      _refreshTick++;
+      _selectedIndex = 2;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    final pages = [
-      DashboardPage(user: widget.user),
-      const OffersPage(),
-      const OrdersPage(),
-      const ServicesPage(),
-      const ProfilePage(),
+    final pages = <Widget>[
+      DashboardPage(
+        user: widget.user,
+        refreshTick: _refreshTick,
+        isActive: _selectedIndex == 0,
+        onOpenOffersTab: () => _selectTab(1),
+      ),
+      _loadedTabs.contains(1)
+          ? OffersPage(
+              refreshTick: _refreshTick,
+              isActive: _selectedIndex == 1,
+              onOfferAccepted: _handleOfferAccepted,
+            )
+          : const SizedBox.shrink(),
+      _loadedTabs.contains(2)
+          ? OrdersPage(refreshTick: _refreshTick)
+          : const SizedBox.shrink(),
+      _loadedTabs.contains(3) ? const ServicesPage() : const SizedBox.shrink(),
+      _loadedTabs.contains(4) ? const ProfilePage() : const SizedBox.shrink(),
     ];
 
     return Scaffold(
@@ -55,8 +91,7 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
       body: IndexedStack(index: _selectedIndex, children: pages),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
-        onDestinationSelected: (index) =>
-            setState(() => _selectedIndex = index),
+        onDestinationSelected: _selectTab,
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.home_work_outlined),
