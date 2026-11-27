@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Order;
 use App\Models\OrderMitraAttempt;
 use App\Support\OrderStatus;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 // Pencarian mitra bertahap (docs desain 9.3): satu mitra per attempt, dicatat di order_mitra_attempts.
@@ -172,8 +173,8 @@ class MatchingService
             ->groupBy('mitra_id')
             ->pluck('total', 'mitra_id');
 
-        // Deteksi mitra yang sedang aktif membuka aplikasi Mitra (Sanctum last_used_at <= 10 menit).
-        $onlineMitraIds = DB::table('mitra_profiles')
+        // Deteksi mitra yang sedang aktif membuka aplikasi Mitra (heartbeat cache atau Sanctum <= 10 menit).
+        $onlineByToken = DB::table('mitra_profiles')
             ->join('personal_access_tokens', function ($join) {
                 $join->on('personal_access_tokens.tokenable_id', '=', 'mitra_profiles.user_id')
                     ->where('personal_access_tokens.tokenable_type', '=', \App\Models\User::class);
@@ -187,7 +188,7 @@ class MatchingService
         return $candidates
             ->shuffle()
             ->sortBy(fn($id) => [
-                $onlineMitraIds->has($id) ? 0 : 1,
+                (Cache::has("mitra:online:{$id}") || $onlineByToken->has($id)) ? 0 : 1,
                 (int) $load->get($id, 0),
             ])
             ->values()

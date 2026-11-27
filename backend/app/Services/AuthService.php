@@ -7,6 +7,7 @@ use App\Models\CustomerAddress;
 use App\Models\MitraAvailability;
 use App\Models\MitraProfile;
 use App\Models\User;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
@@ -76,6 +77,8 @@ class AuthService
                 ]);
             }
 
+            Cache::put("mitra:online:{$profil->id}", true, now()->addMinutes(15));
+
             return [$user, $this->createToken($user)];
         });
     }
@@ -96,6 +99,10 @@ class AuthService
 
         if ($user->account_status !== 'active') {
             throw new ApiException('Akun Anda tidak aktif. Hubungi admin.', 403);
+        }
+
+        if ($user->role === 'mitra' && $user->mitraProfile) {
+            Cache::put("mitra:online:{$user->mitraProfile->id}", true, now()->addMinutes(15));
         }
 
         return [$user, $this->createToken($user)];

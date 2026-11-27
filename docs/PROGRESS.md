@@ -7,10 +7,10 @@
 
 | Item | Isi |
 |---|---|
-| Fase aktif | Alur Penuh Customer–Mitra (D-25) + Revisi Dosen (CR-17..CR-19) + Revisi Kelompok & Uji Manual (CR-20..CR-25) |
-| Terakhir diperbarui | 26 Nov 2026 |
+| Fase aktif | Alur Penuh Customer–Mitra (D-25) + Revisi Dosen (CR-17..CR-19) + Revisi Kelompok & Uji Manual (CR-20..CR-26) |
+| Terakhir diperbarui | 27 Nov 2026 |
 | Branch kerja | `feat/flutter-unified` |
-| Selesai di sesi ini | Prioritas matching mitra online (`MatchingService` + `processAllExpired`), tombol Refresh di MitraApp + perbaikan jadwal akun `fatur`, daftar layanan informatif (nama kiri, harga kanan via `starting_price`) di `ServiceDetailPage`, Midtrans Snap Popup (`window.snap.pay`) di tab yang sama + pesan 401 Midtrans jelas, serta peralihan port 8000 dari server lama ke Apache Multi-Thread |
+| Selesai di sesi ini | Hapus bagian Jadwal Operasional di Profil Mitra + tombol Aktif/Nonaktif langsung di Beranda Mitra, banner layanan aktif di Tawaran Masuk, heartbeat Cache `mitra:online:{id}` untuk prioritas matching, aktivasi PHP 8.3 OPcache pada Apache Multi-Thread (`start-demo.ps1`), serta perbaikan timeout `sendTimeout` Dio Web |
 | Cara menjalankan | Jalankan `powershell -ExecutionPolicy Bypass -File scripts/start-demo.ps1` dari root repo `jasa-rumahan-flutter` |
 
 ## Versi terpasang (isi dari output perintah, jangan menebak)

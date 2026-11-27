@@ -12,6 +12,7 @@ use App\Services\AuthService;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class AuthController extends Controller
 {
@@ -42,8 +43,13 @@ class AuthController extends Controller
 
     public function logout(Request $request): JsonResponse
     {
+        $user = $request->user();
+        if ($user && $user->role === 'mitra' && $user->mitraProfile) {
+            Cache::forget("mitra:online:{$user->mitraProfile->id}");
+        }
+
         // Hapus hanya token yang dipakai request ini
-        $request->user()->currentAccessToken()->delete();
+        $user->currentAccessToken()->delete();
 
         return ApiResponse::success(null, 'Logout berhasil.');
     }

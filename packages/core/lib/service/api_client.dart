@@ -15,9 +15,10 @@ class ApiClient {
               ? 'http://127.0.0.1:8000/api'
               : 'http://10.0.2.2:8000/api',
         ),
-        connectTimeout: const Duration(seconds: 12),
-        receiveTimeout: const Duration(seconds: 20),
-        sendTimeout: const Duration(seconds: 20),
+        connectTimeout: const Duration(seconds: 25),
+        receiveTimeout: const Duration(seconds: 30),
+        // Hindari sendTimeout pada Flutter Web (BrowserHttpClientAdapter XHR quirk pada POST).
+        sendTimeout: kIsWeb ? null : const Duration(seconds: 30),
         headers: {'Accept': 'application/json'},
       ),
     );

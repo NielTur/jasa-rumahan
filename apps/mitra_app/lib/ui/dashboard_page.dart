@@ -4,6 +4,7 @@ import 'package:core/core.dart';
 import 'package:flutter/material.dart';
 
 import '../service/dashboard_service.dart';
+import '../service/mitra_profile_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import 'mitra_chat_page.dart';
@@ -29,16 +30,20 @@ class DashboardPage extends StatefulWidget {
 
 class _DashboardPageState extends State<DashboardPage> {
   final DashboardService _service = DashboardService();
+  final MitraProfileService _profileService = MitraProfileService();
 
   DashboardData? _data;
   Timer? _pollTimer;
   bool _isLoading = true;
+  bool _isAvailable = true;
+  bool _togglingAvailability = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
     _loadDashboard();
+    _loadAvailabilityStatus();
     _pollTimer = Timer.periodic(
       const Duration(seconds: 8),
       (_) {
@@ -54,6 +59,49 @@ class _DashboardPageState extends State<DashboardPage> {
     super.didUpdateWidget(oldWidget);
     if (widget.isActive && oldWidget.refreshTick != widget.refreshTick) {
       _loadDashboard(silent: true);
+      _loadAvailabilityStatus();
+    }
+  }
+
+  Future<void> _loadAvailabilityStatus() async {
+    try {
+      final profile = await _profileService.getProfile();
+      if (!mounted) return;
+      setState(() => _isAvailable = profile.isAvailable);
+    } catch (_) {}
+  }
+
+  Future<void> _toggleAvailability() async {
+    if (_togglingAvailability) return;
+    final target = !_isAvailable;
+    setState(() => _togglingAvailability = true);
+
+    try {
+      final updated = await _profileService.updateProfile(isAvailable: target);
+      if (!mounted) return;
+      setState(() => _isAvailable = updated.isAvailable);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              updated.isAvailable
+                  ? 'Status Mitra: Aktif menerima pesanan.'
+                  : 'Status Mitra: Nonaktif sementara.',
+            ),
+          ),
+        );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e is ApiException ? e.message : 'Gagal mengubah status aktif.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _togglingAvailability = false);
     }
   }
 
@@ -219,29 +267,49 @@ class _DashboardPageState extends State<DashboardPage> {
             ],
           ),
         ),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: AppColors.mintTint,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.power_settings_new_rounded,
-                size: 15,
-                color: AppColors.forestDeep,
+        InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: _togglingAvailability ? null : _toggleAvailability,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: _isAvailable ? AppColors.mintTint : AppColors.surfaceSand,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: _isAvailable
+                    ? AppColors.emeraldActive
+                    : AppColors.borderHairline,
               ),
-              const SizedBox(width: 5),
-              Text(
-                'Siap',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: AppColors.forestDeep,
-                  fontWeight: FontWeight.w700,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_togglingAvailability)
+                  const SizedBox(
+                    width: 13,
+                    height: 13,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                else
+                  Icon(
+                    Icons.power_settings_new_rounded,
+                    size: 15,
+                    color: _isAvailable
+                        ? AppColors.forestDeep
+                        : AppColors.mutedStone,
+                  ),
+                const SizedBox(width: 5),
+                Text(
+                  _isAvailable ? 'Aktif' : 'Nonaktif',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: _isAvailable
+                        ? AppColors.forestDeep
+                        : AppColors.mutedStone,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ],

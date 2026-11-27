@@ -118,6 +118,23 @@ function Build-ApacheBackendConfig {
         return $null
     }
 
+    # Buat salinan php.ini khusus Apache dengan OPcache AKTIF agar respons API ~30ms (bebas timeout Windows Defender).
+    $phpIniSrc  = Join-Path (Split-Path -Parent $PhpExe) 'php.ini'
+    $phpIniDir  = Join-Path $BackendPath 'storage\logs\php-ini'
+    if (-not (Test-Path $phpIniDir)) { New-Item -ItemType Directory -Path $phpIniDir -Force | Out-Null }
+    $phpIniDest = Join-Path $phpIniDir 'php.ini'
+    if (Test-Path $phpIniSrc) {
+        $iniText = Get-Content -Path $phpIniSrc -Raw
+        $iniText = $iniText -replace ';zend_extension=opcache', 'zend_extension=opcache'
+        $iniText = $iniText -replace ';opcache\.enable=1', 'opcache.enable=1'
+        $iniText = $iniText -replace ';opcache\.memory_consumption=128', 'opcache.memory_consumption=128'
+        $iniText = $iniText -replace ';opcache\.max_accelerated_files=10000', 'opcache.max_accelerated_files=10000'
+        $iniText = $iniText -replace ';opcache\.revalidate_freq=2', 'opcache.revalidate_freq=2'
+        $iniText = $iniText -replace '(?m)^extension_dir\s*=\s*"ext"', ('extension_dir = "' + $phpDir + '/ext"')
+        Set-Content -Path $phpIniDest -Value $iniText -Encoding Ascii
+    }
+    $phpIniDirFwd = if (Test-Path $phpIniDest) { $phpIniDir.Replace('\', '/') } else { $phpDir }
+
     $confContent = @"
 ServerRoot "$apacheRoot"
 PidFile "$logsDir/httpd-8000.pid"
@@ -138,7 +155,7 @@ LoadModule rewrite_module modules/mod_rewrite.so
 LoadModule setenvif_module modules/mod_setenvif.so
 LoadModule php_module "$phpDll"
 
-PHPIniDir "$phpDir"
+PHPIniDir "$phpIniDirFwd"
 
 <IfModule mpm_winnt_module>
     ThreadsPerChild 32

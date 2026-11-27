@@ -8,6 +8,7 @@ use App\Models\Order;
 use App\Models\OrderMitraAttempt;
 use App\Support\OrderStatus;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 // Sisi mitra untuk penawaran: lihat, terima (B-5), tolak.
@@ -24,6 +25,9 @@ class MitraOfferService
     // Tawaran yang masih berlaku untuk mitra ini.
     public function activeOffers(MitraProfile $mitra): Collection
     {
+        // Catat heartbeat online agar matching memprioritaskan mitra yang sedang aktif di aplikasi.
+        Cache::put("mitra:online:{$mitra->id}", true, now()->addMinutes(15));
+
         $deadline = $this->deadline();
 
         // Lazy expiry (B-15): tutup tawaran kedaluwarsa (termasuk pada mitra lain yang offline)

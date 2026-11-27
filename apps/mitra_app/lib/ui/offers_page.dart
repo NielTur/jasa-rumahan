@@ -4,6 +4,7 @@ import 'package:core/core.dart';
 import 'package:flutter/material.dart';
 
 import '../service/mitra_offer_service.dart';
+import '../service/mitra_services_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import 'order_detail_page.dart';
@@ -12,12 +13,14 @@ class OffersPage extends StatefulWidget {
   final int refreshTick;
   final bool isActive;
   final VoidCallback? onOfferAccepted;
+  final VoidCallback? onOpenServicesTab;
 
   const OffersPage({
     super.key,
     this.refreshTick = 0,
     this.isActive = true,
     this.onOfferAccepted,
+    this.onOpenServicesTab,
   });
 
   @override
@@ -26,7 +29,9 @@ class OffersPage extends StatefulWidget {
 
 class _OffersPageState extends State<OffersPage> {
   final _service = MitraOfferService();
+  final _servicesService = MitraServicesService();
   List<MitraOffer> _offers = [];
+  List<String> _activeServiceNames = [];
   Timer? _pollTimer;
   bool _loading = true;
   final Set<int> _processing = {};
@@ -36,6 +41,7 @@ class _OffersPageState extends State<OffersPage> {
   void initState() {
     super.initState();
     _loadOffers();
+    _loadSelectedServices();
     // F-9: Polling otomatis 6 detik hanya saat tab aktif.
     _pollTimer = Timer.periodic(
       const Duration(seconds: 6),
@@ -52,7 +58,21 @@ class _OffersPageState extends State<OffersPage> {
     super.didUpdateWidget(oldWidget);
     if (widget.isActive && oldWidget.refreshTick != widget.refreshTick) {
       _loadOffers(silent: true);
+      _loadSelectedServices();
     }
+  }
+
+  Future<void> _loadSelectedServices() async {
+    try {
+      final list = await _servicesService.getServices();
+      if (!mounted) return;
+      setState(() {
+        _activeServiceNames = list
+            .where((item) => item.selected)
+            .map((item) => item.serviceName)
+            .toList();
+      });
+    } catch (_) {}
   }
 
   @override
@@ -169,6 +189,40 @@ class _OffersPageState extends State<OffersPage> {
           Text(
             'Semua tawaran sudah dibayar lunas oleh customer.',
             style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: AppColors.mintTint.withValues(alpha: 0.45),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.borderHairline),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.handyman_outlined,
+                  size: 18,
+                  color: AppColors.forestDeep,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _activeServiceNames.isEmpty
+                        ? 'Belum ada layanan dipilih. Pilih layanan agar menerima tawaran.'
+                        : 'Layanan aktif Anda (${_activeServiceNames.length}): ${_activeServiceNames.join(', ')}',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AppColors.charcoalSlate,
+                    ),
+                  ),
+                ),
+                if (widget.onOpenServicesTab != null)
+                  TextButton(
+                    onPressed: widget.onOpenServicesTab,
+                    child: const Text('Ubah'),
+                  ),
+              ],
+            ),
           ),
           const SizedBox(height: 16),
           if (_loading && _offers.isEmpty)

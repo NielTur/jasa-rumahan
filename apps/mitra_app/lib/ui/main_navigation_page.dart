@@ -23,7 +23,9 @@ class MainNavigationPage extends StatefulWidget {
 
 class _MainNavigationPageState extends State<MainNavigationPage> {
   int _selectedIndex = 0;
-  int _refreshTick = 0;
+
+  /// Tick penyegaran per tab agar tombol Refresh hanya memuat ulang tab yang aktif.
+  final List<int> _tabTicks = [0, 0, 0, 0, 0];
 
   /// Lazy-load tab agar saat pertama kali membuka Mitra App tidak menembakkan
   /// 5 halaman API secara bersamaan (mencegah antrean & timeout server lokal).
@@ -34,20 +36,20 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
     'Tawaran Masuk',
     'Tugas Pesanan',
     'Layanan Saya',
-    'Profil & Jadwal',
+    'Profil Mitra',
   ];
 
   void _selectTab(int index) {
     setState(() {
       _selectedIndex = index;
       _loadedTabs.add(index);
-      _refreshTick++;
+      _tabTicks[index]++;
     });
   }
 
   void _manualRefresh() {
     setState(() {
-      _refreshTick++;
+      _tabTicks[_selectedIndex]++;
     });
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -62,7 +64,8 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
   void _handleOfferAccepted() {
     setState(() {
       _loadedTabs.add(2);
-      _refreshTick++;
+      _tabTicks[0]++;
+      _tabTicks[2]++;
       _selectedIndex = 2;
     });
   }
@@ -72,25 +75,26 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
     final pages = <Widget>[
       DashboardPage(
         user: widget.user,
-        refreshTick: _refreshTick,
+        refreshTick: _tabTicks[0],
         isActive: _selectedIndex == 0,
         onOpenOffersTab: () => _selectTab(1),
       ),
       _loadedTabs.contains(1)
           ? OffersPage(
-              refreshTick: _refreshTick,
+              refreshTick: _tabTicks[1],
               isActive: _selectedIndex == 1,
               onOfferAccepted: _handleOfferAccepted,
+              onOpenServicesTab: () => _selectTab(3),
             )
           : const SizedBox.shrink(),
       _loadedTabs.contains(2)
-          ? OrdersPage(refreshTick: _refreshTick)
+          ? OrdersPage(refreshTick: _tabTicks[2])
           : const SizedBox.shrink(),
       _loadedTabs.contains(3)
-          ? ServicesPage(refreshTick: _refreshTick)
+          ? ServicesPage(refreshTick: _tabTicks[3])
           : const SizedBox.shrink(),
       _loadedTabs.contains(4)
-          ? ProfilePage(refreshTick: _refreshTick)
+          ? ProfilePage(refreshTick: _tabTicks[4])
           : const SizedBox.shrink(),
     ];
 

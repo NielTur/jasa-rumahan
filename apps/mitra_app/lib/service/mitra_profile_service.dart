@@ -98,17 +98,20 @@ class MitraProfileService {
 
   Future<MitraProfile> updateProfile({
     String? bio,
-    required String serviceArea,
+    String? serviceArea,
     required bool isAvailable,
   }) async {
-    final response = await _apiClient.put(
-      '/mitra/profile',
-      data: {
-        'bio': bio,
-        'service_area': serviceArea.trim(),
-        'is_available': isAvailable,
-      },
-    );
+    final payload = <String, dynamic>{
+      'is_available': isAvailable,
+    };
+    if (bio != null) {
+      payload['bio'] = bio;
+    }
+    if (serviceArea != null) {
+      payload['service_area'] = serviceArea.trim();
+    }
+
+    final response = await _apiClient.put('/mitra/profile', data: payload);
 
     if (response.data is! Map) {
       throw const ApiException(
