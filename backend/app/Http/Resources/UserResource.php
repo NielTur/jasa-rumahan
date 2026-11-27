@@ -25,6 +25,18 @@ class UserResource extends JsonResource
             $data['verification_status'] = $this->mitraProfile->verification_status;
         }
 
+        // CR-22: Sertakan alamat utama customer agar otomatis terisi saat checkout
+        if ($this->role === 'customer') {
+            $primary = $this->addresses()
+                ->orderByDesc('is_primary')
+                ->orderByDesc('id')
+                ->first();
+
+            $data['primary_address'] = $primary
+                ? (new CustomerAddressResource($primary))->resolve()
+                : null;
+        }
+
         return $data;
     }
 }

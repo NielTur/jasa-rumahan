@@ -1,23 +1,33 @@
-# Marketplace Jasa Rumahan
+# HomeCare — Marketplace Jasa Rumahan
 
-Aplikasi marketplace yang menghubungkan customer dengan mitra penyedia jasa rumah tangga (Home Cleaning, Lawn Mowing, Tree Trimming, dll). Customer memilih jasa, ukuran properti, add-on, dan jadwal; sistem mencarikan mitra yang sesuai dan tersedia.
+Aplikasi marketplace jasa rumah tangga (**Bersih-Bersih Rumah**, **Pemotongan Rumput**, **Pemangkasan Pohon**) yang menghubungkan **Customer**, **Mitra**, dan **Admin** dalam satu ekosistem terpadu. Customer memilih kategori & layanan jasa, ukuran properti, jadwal kedatangan fleksibel (`08:00–20:00 WIB`), lalu membayar via **Midtrans (Sandbox)** sebelum sistem mencarikan mitra aktif yang sesuai.
 
-Proyek akhir mata kuliah **Mobile Programming II (0696)**, Program Studi Sistem Informasi, Universitas BSI.
+Proyek akhir mata kuliah **Mobile Programming II (0696)**, Program Studi Sistem Informasi, Universitas Bina Sarana Informatika (UBSI).
 
-> **Status:** dalam pengembangan. Fase aktif tercatat di [`docs/PROGRESS.md`](docs/PROGRESS.md).
+> **Status (27 Nov 2026):** Seluruh aplikasi (**Customer App**, **Mitra App**, **Admin Panel Web**, dan **Backend REST API Laravel**) sudah selesai, terintegrasi penuh dengan **Midtrans Sandbox**, **Chat Dalam Aplikasi (In-App Chat)**, **Laporan Foto Hasil Kerja Mitra**, dan desain seragam **Eco Green & Warm Neutral**. Detail riwayat perubahan: [`docs/PROGRESS.md`](docs/PROGRESS.md) dan [`docs/DECISIONS.md`](docs/DECISIONS.md).
+>
+> Repo: https://github.com/NielTur/jasa-rumahan
 
-## Fitur MVP
+---
 
-- Customer bisa masuk sebagai **guest** tanpa login, atau mendaftar dan login dengan nomor telepon.
-- Katalog jasa, harga per ukuran properti, dan add-on. Harga dihitung ulang di server.
-- Pilih tanggal dan slot waktu; pengecekan bentrok jadwal.
-- Pencarian mitra bertahap dengan batas percobaan.
-- Mitra memilih jasa yang ditawarkan, mengatur jadwal, menerima/menolak pesanan, dan memperbarui progres pengerjaan.
-- Pembayaran lewat **Midtrans (Sandbox)**, diverifikasi backend lewat webhook.
-- Tracking status dan konfirmasi selesai oleh customer.
-- Admin Dashboard (Laravel Blade): akun, katalog, harga, pesanan, transaksi.
+## Fitur Utama
 
-Di luar MVP: COD, komplain, rating, verifikasi mitra lengkap, saldo/pencairan, push notification, live chat, GPS tracking, voucher. Rincian di dokumen desain §16.
+### Customer App (`apps/customer_app`)
+- Bisa mencoba katalog sebagai **Guest** atau daftar/login dengan nomor telepon, lengkap dengan **Buku Alamat Tersimpan** ala Shopee (`/api/customer/addresses`).
+- Pemilihan layanan 2 tahap (**Kategori Jasa → Layanan Spesifik**), ukuran properti, dan **jam kedatangan fleksibel (`08:00–18:00 WIB`)** berdurasi ± 2 jam.
+- **Pembayaran Midtrans Sandbox (Snap Popup Modal)** langsung di dalam tab aplikasi tanpa pindah halaman, plus sinkronisasi status pembayaran otomatis dan `Simulasi Lunas` pada mode `APP_ENV=local`.
+- **Pelacakan Pesanan 3 Tahap** (`Mitra OTW → Mitra Tiba → Selesai`), **Chat Mitra langsung di dalam aplikasi** (tanpa WhatsApp), pratinjau **Laporan Foto Hasil Kerja Mitra** (bisa di-zoom), dan konfirmasi pekerjaan selesai.
+
+### Mitra App (`apps/mitra_app`)
+- Registrasi Mitra langsung terverifikasi pada mode demo (`MITRA_AUTO_APPROVE=true`) dan memilih hingga maksimal 5 layanan jasa dari 3 kategori.
+- **Beranda Mitra** dengan toggle cepat **Online/Offline**, 3 kartu KPI (*Order Selesai*, *Jasa Aktif*, *Tawaran Baru*), serta kartu **Penawaran Pesanan Masuk** lengkap dengan hitung mundur waktu respons dan tombol **Terima Order / Tolak**.
+- Kelola progres pengerjaan (`Siap → OTW → Tiba → Mulai Kerja → Unggah Foto Laporan & Selesai`), **Chat Customer di dalam aplikasi**, serta **Informasi Pendapatan Mitra** & **Riwayat Pekerjaan Selesai** di tab Profil.
+
+### Admin Panel Web (`backend/resources/views/admin`)
+- Dashboard operasional Laravel Blade bertema **Eco Green & Warm Neutral** (`/admin`).
+- Pengelolaan **Pesanan** (*force complete*, riwayat status), **Pembayaran Midtrans & Refund Manual**, **Verifikasi Mitra**, **Akun User**, dan **Data Master Katalog & Harga**.
+
+---
 
 ## Arsitektur
 
@@ -25,157 +35,187 @@ Di luar MVP: COD, komplain, rating, verifikasi mitra lengkap, saldo/pencairan, p
 flowchart TD
     C[Customer App - Flutter] --> API[Laravel REST API]
     M[Mitra App - Flutter] --> API
-    A[Admin Dashboard - Laravel Blade] --> SVC[Service layer Laravel]
+    A[Admin Dashboard - Laravel Blade] --> SVC[Service Layer Laravel]
     API --> SVC
-    SVC --> DB[(MySQL)]
-    API <--> PG[Midtrans]
-    PG -->|Webhook| API
+    SVC --> DB[(MySQL 8.0)]
+    API <--> PG[Midtrans Sandbox]
+    PG -->|Webhook / Status API| API
 ```
 
-Dua aplikasi Flutter berkomunikasi dengan backend lewat REST API (Dio). Admin Dashboard memakai service layer yang sama dengan API, tanpa memanggil API sendiri.
+Dua aplikasi Flutter berkomunikasi dengan backend melalui REST API (Dio) via shared package `packages/core`. Admin Dashboard memakai service layer Laravel yang sama dengan API.
 
-## Struktur repo
+---
 
-```
+## Struktur Repo
+
+```text
 jasa-rumahan/
 ├── README.md
-├── AI_RULES.md              # salin juga sebagai CLAUDE.md dan AGENTS.md
+├── AI_RULES.md                                         # Aturan proyek & kontrak AI
+├── CLAUDE.md / AGENTS.md                               # Pointer ke AI_RULES.md
+├── scripts/
+│   ├── start-demo.ps1                                  # Jalankan Backend + Customer App + Mitra App + Chrome sekaligus
+│   ├── restart-backend.ps1                             # Restart khusus backend Apache port 8000
+│   ├── bundle-chatgpt.ps1                              # Bundel dokumen untuk review
+│   └── dump-code.ps1                                   # Ekspor kode backend
 ├── docs/
-│   ├── Dokumentasi_Sistem_Marketplace_Jasa_Rumahan.md   # desain sistem + 16 tabel
-│   ├── API_CONTRACT.md      # kesepakatan Flutter <-> Laravel
-│   ├── DECISIONS.md         # keputusan, celah desain, pertanyaan terbuka
-│   ├── PROGRESS.md          # catatan serah-terima antar sesi
-│   └── PROMPTS.md           # prompt kerja bersama AI
-├── backend/                 # Laravel: REST API + Admin Blade
-├── packages/core/           # Flutter package: model, helpers (api_client, user_info)
+│   ├── Dokumentasi_Sistem_Marketplace_Jasa_Rumahan.md  # Desain sistem & 16 tabel ERD
+│   ├── API_CONTRACT.md                                 # Kontrak API Flutter <-> Laravel
+│   ├── DECISIONS.md                                    # Parameter & Change Request (CR-01..CR-28)
+│   ├── PROGRESS.md                                     # Catatan kondisi & riwayat sesi
+│   └── PLAN_LANJUTAN.md                                # Rencana kerja bertahap
+├── backend/                                            # Laravel 10: REST API + Admin Panel Blade
+├── packages/core/                                      # Paket Flutter bersama (ApiClient, UserInfo, Models, Formatters)
 └── apps/
-    ├── customer_app/        # Flutter: lib/ui, lib/service
-    └── mitra_app/           # Flutter: lib/ui, lib/service
+    ├── customer_app/                                   # Aplikasi Customer (Flutter Web / Android)
+    └── mitra_app/                                      # Aplikasi Mitra (Flutter Web / Android)
 ```
 
-Struktur folder Flutter mengikuti modul kuliah: `ui`, `model`, `service`, `helpers`.
+---
 
 ## Prasyarat
 
-Isi versi dari output perintah masing-masing (lihat juga `docs/PROGRESS.md`).
+Lingkungan pengembangan yang direkomendasikan (Windows + Laragon + PowerShell):
 
-| Alat | Versi |
+| Alat | Versi teruji |
 |---|---|
-| PHP + Composer | `<php -v>` |
-| Laravel | `<composer show laravel/framework>` |
-| MySQL | `<versi>` |
-| Flutter | `<flutter --version>` |
-| Android Studio / emulator | `<versi>` |
+| PHP | 8.3.32 |
+| Composer | 2.11.1 |
+| Laravel / Sanctum | 10.50.4 / 3.3.3 |
+| MySQL | 8.0 (Laragon) |
+| Flutter / Dart | 3.41.6 / 3.11.4 |
+| Browser | Google Chrome |
 
-## Mulai cepat
+> [!NOTE]
+> Proyek ini menggunakan Laravel 10 untuk keperluan tugas kuliah / demo lokal dan **Midtrans Sandbox**, bukan untuk deployment produksi publik (lihat `docs/DECISIONS.md` CR-08).
 
-### Backend
+---
 
-```bash
+## Mulai Cepat (Setelah Download / Clone dari `main`)
+
+### 1. Setup Awal (Cukup 1 Kali di Laptop Baru)
+
+#### A. Siapkan Backend & Database
+1. Nyalakan **MySQL** di Laragon, lalu buat database kosong bernama `jasa_rumahan` (dan `jasa_rumahan_test` jika ingin menjalankan PHPUnit test).
+2. Buka PowerShell di root repo, lalu siapkan backend:
+
+```powershell
 cd backend
 composer install
-cp .env.example .env
+copy .env.example .env
 php artisan key:generate
-# buat database kosong, lalu isi DB_* di .env
+```
+
+3. Buka file `backend/.env`, sesuaikan `DB_DATABASE=jasa_rumahan`, `DB_USERNAME`, `DB_PASSWORD`, serta isi kunci **Midtrans Sandbox** kamu (dari *Midtrans Sandbox Dashboard → Settings → Access Keys → tab Payment*, pastikan Server Key memiliki izin `Snap Checkout: Write` dan `Core API: Write`):
+
+```env
+MIDTRANS_SERVER_KEY=SB-Mid-server-xxxxxxxxxxxxxxxx
+MIDTRANS_CLIENT_KEY=SB-Mid-client-xxxxxxxxxxxxxxxx
+MIDTRANS_IS_PRODUCTION=false
+```
+
+4. Jalankan migrasi + data demo awal dan cache konfigurasi:
+
+```powershell
 php artisan migrate:fresh --seed
-php artisan serve --host=0.0.0.0 --port=8000
+php artisan config:cache
+cd ..
 ```
 
-Di terminal lain, agar kedaluwarsa tawaran dan pembayaran terproses:
+> `APP_KEY` dan key Midtrans sengaja kosong di `.env.example`. **Jangan pernah commit file `.env`** ke GitHub.
 
-```bash
-php artisan schedule:work
+#### B. Siapkan Dependensi Flutter
+Jalankan di root repo:
+
+```powershell
+cd packages/core; flutter pub get
+cd ../../apps/customer_app; flutter pub get
+cd ../mitra_app; flutter pub get
+cd ../..
 ```
 
-### Aplikasi Flutter
+---
 
+### 2. Menjalankan Semua Aplikasi Sekaligus (One-Click Demo)
+
+Dari root folder repo (`jasa-rumahan/`), jalankan **1 perintah PowerShell** berikut:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/start-demo.ps1
+```
+
+Perintah tersebut otomatis:
+1. Menyalakan **Backend Laravel** di port `8000` (memprioritaskan **Apache Multi-Thread + PHP 8.3 OPcache** dari Laragon agar bebas *timeout*, atau fallback `php artisan serve`).
+2. Menyalakan **Customer App** (`web-server`) di port `5001`.
+3. Menyalakan **Mitra App** (`web-server`) di port `5002`.
+4. Menunggu kompilasi selesai lalu membuka **1 jendela Google Chrome** dengan 2 tab:
+   - **Tab 1 — Customer App:** http://127.0.0.1:5001
+   - **Tab 2 — Mitra App:** http://127.0.0.1:5002
+   - **Admin Panel Web (buka di tab baru):** http://127.0.0.1:8000/admin
+
+> **Tips:** Jika ingin memuat ulang UI setelah mengubah kode Flutter saat demo berjalan, tekan huruf kapital **`R`** (*Hot Restart*) pada terminal Customer App / Mitra App, lalu tekan **`F5`** di Chrome.
+
+#### Menjalankan di Emulator Android / HP Fisik (Opsional)
 ```bash
 cd apps/customer_app    # atau apps/mitra_app
-flutter pub get
 flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000/api
 ```
+*(Ganti `10.0.2.2` dengan IP LAN laptop jika memakai HP fisik).*
 
-- `10.0.2.2` adalah alamat laptop dari dalam emulator Android. Untuk HP fisik, pakai IP LAN laptop (`http://192.168.x.x:8000/api`) atau URL tunnel.
-- Mode tanpa backend (data mock dari `assets/mock/`): tambahkan `--dart-define=USE_MOCK=true`.
+---
 
-### Akun demo
+### 3. Akun Demo (`migrate:fresh --seed`)
 
-Dibuat oleh seeder (isi setelah Fase P0):
+Password semua akun demo: **`password123`**
 
-| Role | Telepon | Password |
+| Role | Nomor Telepon | Keterangan |
 |---|---|---|
-| Admin | `<isi>` | `<isi>` |
-| Customer | `<isi>` | `<isi>` |
-| Mitra | `<isi>` | `<isi>` |
+| **Admin** | `081200000001` | Login di http://127.0.0.1:8000/admin/login |
+| **Customer 1** | `081200000011` | Budi Santoso (Kab. Bekasi) |
+| **Customer 2** | `081200000012` | Siti Aminah (Jakarta Timur) |
+| **Mitra 1** | `081200000021` | Andi Pratama (`approved`, 5 jasa aktif) |
+| **Mitra 2** | `081200000022` | Dewi Lestari (`approved`, 5 jasa aktif) |
+| **Mitra 3** | `081200000023` | Rudi Hartono (`approved`, 5 jasa aktif) |
 
-## Konfigurasi (`backend/.env`)
+---
 
-| Variabel | Fungsi | Default usulan |
+## Konfigurasi Penting (`backend/.env`)
+
+| Variabel | Fungsi | Default |
 |---|---|---|
-| `APP_TIMEZONE` | Zona waktu | `Asia/Jakarta` |
-| `MIDTRANS_SERVER_KEY`, `MIDTRANS_CLIENT_KEY` | Kunci Sandbox (jangan di-commit) | dari dashboard Midtrans |
-| `MIDTRANS_IS_PRODUCTION` | Mode | `false` |
-| `MITRA_RESPONSE_SECONDS` | Batas respons mitra | `180` |
-| `MAX_MITRA_ATTEMPTS` | Maks mitra yang ditawari | `3` |
-| `PAYMENT_EXPIRY_MINUTES` | Batas bayar setelah mitra accept | `30` |
-| `AUTO_COMPLETE_HOURS` | Auto-selesai jika customer tidak konfirmasi | `24` |
-| `MIN_LEAD_MINUTES` | Jarak minimum slot dari sekarang | `60` |
-| `MITRA_AUTO_APPROVE` | Mitra baru langsung aktif | `true` (dev/demo) |
+| `APP_TIMEZONE` | Zona waktu operasional | `Asia/Jakarta` |
+| `MIDTRANS_SERVER_KEY` | Server Key Midtrans Sandbox (`Snap Checkout` + `Core API` = `Write`) | — |
+| `MIDTRANS_CLIENT_KEY` | Client Key Midtrans Sandbox | — |
+| `MIDTRANS_IS_PRODUCTION` | Mode Sandbox (`false`) / Production (`true`) | `false` |
+| `MITRA_RESPONSE_SECONDS` | Batas waktu respons penawaran mitra (detik) | `300` |
+| `MAX_MITRA_ATTEMPTS` | Maksimal mitra yang ditawari berurutan | `3` |
+| `PAYMENT_EXPIRY_MINUTES` | Batas waktu bayar pesanan (menit) | `30` |
+| `AUTO_COMPLETE_HOURS` | Auto-selesai setelah mitra unggah laporan foto (jam) | `24` |
+| `MIN_LEAD_MINUTES` | Jarak minimum jadwal dari waktu pemesanan (menit) | `60` |
+| `MITRA_AUTO_APPROVE` | Mitra baru langsung `approved` pada mode demo | `true` |
+| `APP_ENV` | `local` mengaktifkan tombol `Simulasi Lunas` dev cadangan | `local` |
 
-Nilai default dan alasannya ada di [`docs/DECISIONS.md`](docs/DECISIONS.md).
+> Setiap kali mengubah isi `backend/.env` saat memakai mode `config:cache`, jalankan ulang `php artisan config:cache` di folder `backend`.
 
-## Pembayaran (Midtrans Sandbox)
+---
 
-1. Isi kunci Sandbox di `.env`.
-2. Webhook Midtrans butuh URL publik. Jalankan tunnel, mis. `ngrok http 8000`, lalu isi **Payment Notification URL** di dashboard Sandbox dengan `https://<tunnel>/api/webhooks/midtrans`.
-3. Tanpa tunnel, status pembayaran tetap bisa diperiksa lewat endpoint `GET /api/orders/{kode}/payment` yang menanyakan Midtrans Status API.
-4. Uji pembayaran dengan Payment Simulator Midtrans Sandbox.
+## Pengujian Otomatis
 
-Status pembayaran hanya dipercaya dari webhook yang lolos verifikasi signature atau dari Status API. Redirect dari halaman pembayaran bukan bukti bayar.
+```powershell
+# Backend (Laravel PHPUnit — membutuhkan database jasa_rumahan_test)
+cd backend
+php artisan test
 
-## Dokumentasi
-
-| Dokumen | Isi |
-|---|---|
-| [Dokumentasi sistem](docs/Dokumentasi_Sistem_Marketplace_Jasa_Rumahan.md) | Alur bisnis, role, 16 tabel, ERD |
-| [API Contract](docs/API_CONTRACT.md) | Endpoint, format, status, mapping Midtrans |
-| [Decisions](docs/DECISIONS.md) | Parameter, celah desain, pertanyaan terbuka |
-| [Progress](docs/PROGRESS.md) | Kondisi terkini proyek |
-| [Prompts](docs/PROMPTS.md) | Prompt kerja dengan AI |
-| [AI Rules](AI_RULES.md) | Aturan untuk AI asisten |
-
-## Pengujian
-
-```bash
-cd backend && php artisan test
+# Flutter (analisis statis + widget test)
+dart analyze packages/core apps/customer_app apps/mitra_app
+cd apps/customer_app; flutter test
+cd ../mitra_app; flutter test
 ```
 
-Tes yang wajib ada: kalkulasi harga, bentrok jadwal, transisi status, accept bersamaan, webhook (signature salah, duplikat, out-of-order), guest tracking. Uji manual alur lengkap memakai Postman collection di `docs/postman/` (diisi di P6).
+---
 
-## Alur kerja tim dan AI
+## Tim & Pengampu
 
-- Satu tugas = satu branch `feat/<area>-<ringkas>`; commit kecil; tidak commit `.env`.
-- Pengembangan dibantu dua AI dengan pembagian area dan review silang; lihat [`AI_RULES.md`](AI_RULES.md) dan [`docs/PROMPTS.md`](docs/PROMPTS.md).
-- Merge ke `main` setelah: jalan di emulator/Postman, tes backend hijau, direview, dan disetujui anggota tim.
-
-## Roadmap 4 minggu
-
-Asumsi mulai Senin 9 Nov 2026. Sesuaikan dengan deadline dosen (pertemuan 14 dan 15).
-
-| Minggu | Fokus | Hasil |
-|---|---|---|
-| Pra (7-8 Nov) | P0 Fondasi + jawaban Q-1..Q-7 | Repo jalan di semua laptop, kontrak v1.0 |
-| 1 (9-15 Nov) | P1 Auth & Katalog | Login + katalog + harga tampil |
-| 2 (16-22 Nov) | P2 Pemesanan + P3 Alur Mitra | Buat order → mitra accept → progres status |
-| 3 (23-29 Nov) | P4 Pembayaran + P5 Admin → **feature freeze** | Bayar sandbox, admin kelola harga |
-| 4 (30 Nov-6 Des) | P6 Hardening, demo, luaran | APK, dokumen, video, poster, KTI, presentasi |
-
-**Jalur paralel sejak minggu 1** (oleh anggota non-coding / bergiliran): rekam proses desain untuk video, kumpulkan screenshot untuk poster, dan mulai kerangka karya tulis ilmiah. Jangan menunggu aplikasi selesai.
-
-## Tim
-
-| Nama | Peran |
-|---|---|
-| `<isi>` | `<backend / customer app / mitra app / admin / dokumen / video & poster>` |
-
-Dosen pengampu: Ade Hendini, M.Kom.
+- **Mata Kuliah:** Mobile Programming II (0696) — Sistem Informasi, Universitas BSI
+- **Dosen Pengampu:** Ade Hendini, M.Kom.
+- **Repository:** https://github.com/NielTur/jasa-rumahan

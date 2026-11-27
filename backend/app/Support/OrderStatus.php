@@ -17,10 +17,12 @@ class OrderStatus
     const CANCELLED = 'cancelled';
 
     // Dari status X boleh pindah ke status apa saja. Selain ini ditolak (409).
+    // Alur (D-25, bayar dulu baru cari mitra):
+    //   pending -> waiting_payment -> (webhook paid) -> searching_mitra -> (mitra accept) -> confirmed
     const TRANSITIONS = [
-        self::PENDING => [self::SEARCHING_MITRA],
-        self::SEARCHING_MITRA => [self::WAITING_PAYMENT, self::CANCELLED],
-        self::WAITING_PAYMENT => [self::CONFIRMED, self::CANCELLED],
+        self::PENDING => [self::WAITING_PAYMENT],
+        self::WAITING_PAYMENT => [self::SEARCHING_MITRA, self::CANCELLED],
+        self::SEARCHING_MITRA => [self::CONFIRMED, self::CANCELLED],
         self::CONFIRMED => [self::ON_THE_WAY, self::CANCELLED],
         self::ON_THE_WAY => [self::ARRIVED, self::CANCELLED],
         self::ARRIVED => [self::IN_PROGRESS, self::CANCELLED],
@@ -30,7 +32,9 @@ class OrderStatus
         self::CANCELLED => [],
     ];
 
-    // Jadwal mitra dianggap terpakai sejak waiting_payment sampai completed/cancelled (G-08)
+    // Jadwal mitra dianggap terpakai sejak waiting_payment sampai completed/cancelled (G-08).
+    // Catatan alur D-25: order waiting_payment/searching_mitra belum punya mitra_id, jadi baru
+    // benar-benar memblokir jadwal seorang mitra setelah mitra itu accept (confirmed).
     const SCHEDULE_BLOCKING = [
         self::WAITING_PAYMENT,
         self::CONFIRMED,
@@ -52,6 +56,24 @@ class OrderStatus
             self::COMPLETED => 'done',
             self::CANCELLED => 'cancelled',
             default => 'searching',
+        };
+    }
+
+    // Label Bahasa Indonesia untuk Admin Dashboard
+    public static function label(string $status): string
+    {
+        return match ($status) {
+            self::PENDING => 'Baru dibuat',
+            self::SEARCHING_MITRA => 'Mencari mitra',
+            self::WAITING_PAYMENT => 'Menunggu pembayaran',
+            self::CONFIRMED => 'Dikonfirmasi',
+            self::ON_THE_WAY => 'Mitra menuju lokasi',
+            self::ARRIVED => 'Mitra tiba',
+            self::IN_PROGRESS => 'Sedang dikerjakan',
+            self::MITRA_COMPLETED => 'Menunggu konfirmasi customer',
+            self::COMPLETED => 'Selesai',
+            self::CANCELLED => 'Dibatalkan',
+            default => $status,
         };
     }
 }

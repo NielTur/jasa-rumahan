@@ -18,7 +18,7 @@ class PricingService
      */
     public function quote(int $serviceId, int $propertySizeId, array $addons = []): array
     {
-        $service = Service::where('id', $serviceId)->where('is_active', true)->first();
+        $service = Service::bookable()->whereKey($serviceId)->first();
         if (!$service) {
             throw new ApiException('Jasa tidak ditemukan atau sedang tidak aktif.', 422);
         }

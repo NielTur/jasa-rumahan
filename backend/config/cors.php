@@ -27,7 +27,8 @@ return [
 
     'exposed_headers' => [],
 
-    'max_age' => 0,
+    // Cache preflight OPTIONS selama 24 jam agar Chrome tidak menggandakan setiap request API.
+    'max_age' => 86400,
 
     'supports_credentials' => false,
 

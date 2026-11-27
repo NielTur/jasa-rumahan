@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <!--
+    If you are serving your web app in a path other than the root, change the
+    href value below to reflect the base path you are serving from.
+
+    The path provided below has to start and end with a slash "/" in order for
+    it to work correctly.
+
+    For more details:
+    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
+
+    This is a placeholder for base href that will be replaced by the value of
+    the `--base-href` argument provided to `flutter build`.
+  -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="HomeCare - Marketplace Jasa Rumahan.">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="customer_app">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>customer_app</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background-color: #FAF8F5;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    #app-loader {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      background-color: #FAF8F5;
+      color: #1B4332;
+      z-index: 9999;
+    }
+    .loader-spinner {
+      width: 38px;
+      height: 38px;
+      border: 3.5px solid #D8F3DC;
+      border-top-color: #1B4332;
+      border-radius: 50%;
+      animation: spin 0.85s linear infinite;
+    }
+    .loader-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: #1B4332;
+    }
+    .loader-sub {
+      font-size: 12px;
+      color: #607268;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+  <div id="app-loader">
+    <div class="loader-spinner"></div>
+    <div class="loader-title">HomeCare Customer</div>
+    <div class="loader-sub">Menyiapkan aplikasi...</div>
+  </div>
+  <script>
+    (function () {
+      function hideLoader() {
+        var loader = document.getElementById('app-loader');
+        if (loader) loader.remove();
+      }
+      window.addEventListener('flutter-first-frame', hideLoader);
+      var observer = new MutationObserver(function () {
+        if (document.querySelector('flt-glass-pane, flutter-view')) {
+          hideLoader();
+          observer.disconnect();
+        }
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    })();
+
+    // Midtrans Snap Popup di tab yang sama (tidak membuka tab baru).
+    window.openMidtransSnapPopup = function (snapToken, clientKey, isProduction, fallbackUrl, onDone) {
+      function finish(status) {
+        if (typeof onDone === 'function') {
+          try { onDone(status); } catch (_) {}
+        }
+      }
+
+      function invokePay() {
+        if (window.snap && typeof window.snap.pay === 'function') {
+          window.snap.pay(snapToken, {
+            onSuccess: function () { finish('success'); },
+            onPending: function () { finish('pending'); },
+            onError: function () { finish('error'); },
+            onClose: function () { finish('closed'); }
+          });
+          return;
+        }
+        if (fallbackUrl) {
+          window.open(fallbackUrl, '_blank');
+        }
+        finish('fallback');
+      }
+
+      if (window.snap && typeof window.snap.pay === 'function') {
+        invokePay();
+        return;
+      }
+
+      if (!clientKey) {
+        if (fallbackUrl) window.open(fallbackUrl, '_blank');
+        finish('fallback');
+        return;
+      }
+
+      var existing = document.getElementById('midtrans-snap-script');
+      if (existing) {
+        existing.addEventListener('load', invokePay, { once: true });
+        return;
+      }
+
+      var script = document.createElement('script');
+      script.id = 'midtrans-snap-script';
+      script.src = isProduction
+        ? 'https://app.midtrans.com/snap/snap.js'
+        : 'https://app.sandbox.midtrans.com/snap/snap.js';
+      script.setAttribute('data-client-key', clientKey);
+      script.onload = invokePay;
+      script.onerror = function () {
+        if (fallbackUrl) window.open(fallbackUrl, '_blank');
+        finish('fallback');
+      };
+      document.head.appendChild(script);
+    };
+  </script>
+  <!--
+    You can customize the "flutter_bootstrap.js" script.
+    This is useful to provide a custom configuration to the Flutter loader
+    or to give the user feedback during the initialization process.
+
+    For more details:
+    * https://docs.flutter.dev/platform-integration/web/initialization
+  -->
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

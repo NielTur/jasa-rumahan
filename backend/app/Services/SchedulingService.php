@@ -34,22 +34,23 @@ class SchedulingService
         return $result;
     }
 
-    // Cocokkan waktu dari customer dengan salah satu slot di config. null = bukan slot valid.
+    // CR-23: Waktu kedatangan fleksibel dalam jam operasional 08:00 s/d 20:00 WIB.
+    // Pengerjaan harus mulai >= 08:00 dan selesai <= 20:00 WIB. null = di luar jam operasional.
     /** @return array{0: Carbon, 1: Carbon}|null */
-    public function findSlot(Carbon $scheduledAt): ?array
+    public function findSlot(Carbon $scheduledAt, int $durationMinutes = 120): ?array
     {
-        $local = $scheduledAt->copy()->setTimezone(config('app.timezone'));
+        $local = $scheduledAt->copy()->setTimezone(config('app.timezone'))->setSecond(0);
         $day = $local->copy()->startOfDay();
 
-        foreach (config('marketplace.slots') as $slot) {
-            [$start, $end] = $this->slotWindow($day, $slot);
+        $open = $day->copy()->setTime(8, 0);
+        $close = $day->copy()->setTime(20, 0);
+        $end = $local->copy()->addMinutes(max($durationMinutes, 30));
 
-            if ($start->equalTo($local)) {
-                return [$start, $end];
-            }
+        if ($local->lt($open) || $end->gt($close)) {
+            return null;
         }
 
-        return null;
+        return [$local, $end];
     }
 
     // D-03: slot harus mulai minimal MIN_LEAD_MINUTES dari sekarang

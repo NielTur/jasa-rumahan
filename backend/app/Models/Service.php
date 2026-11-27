@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -21,6 +22,13 @@ class Service extends Model
         'duration_minutes' => 'integer',
         'is_active' => 'boolean',
     ];
+
+    // Jasa dapat ditampilkan/dipesan hanya jika jasa dan kategorinya sama-sama aktif.
+    public function scopeBookable(Builder $query): Builder
+    {
+        return $query->where('services.is_active', true)
+            ->whereHas('category', fn($q) => $q->where('is_active', true));
+    }
 
     public function category(): BelongsTo
     {

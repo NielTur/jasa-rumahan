@@ -19,7 +19,9 @@ class CatalogController extends Controller
 {
     public function categories(): JsonResponse
     {
-        $data = ServiceCategory::where('is_active', true)->orderBy('id')->get();
+        $data = ServiceCategory::where('is_active', true)
+            ->orderBy('id')
+            ->get();
 
         return ApiResponse::success(
             $data->map(fn($c) => (new ServiceCategoryResource($c))->resolve())->all()
@@ -28,20 +30,27 @@ class CatalogController extends Controller
 
     public function services(Request $request): JsonResponse
     {
-        $data = Service::where('is_active', true)
-            ->whereHas('category', fn($q) => $q->where('is_active', true))
-            ->when($request->filled('category_id'), fn($q) => $q->where('category_id', $request->integer('category_id')))
+        $data = Service::bookable()
+            ->withMin([
+                'prices as starting_price' => fn($q) => $q->where('is_active', true)
+                    ->whereHas('propertySize', fn($s) => $s->where('is_active', true)
+                        ->whereHas('propertyType', fn($t) => $t->where('is_active', true))),
+            ], 'price')
+            ->when(
+                $request->filled('category_id'),
+                fn($q) => $q->where('category_id', $request->integer('category_id'))
+            )
             ->orderBy('id')
             ->get();
 
         return ApiResponse::success(
-            $data->map(fn($s) => (new ServiceResource($s))->resolve())->all()
+            $data->map(fn($service) => (new ServiceResource($service))->resolve())->all()
         );
     }
 
     public function showService(int $id): JsonResponse
     {
-        $service = Service::where('is_active', true)
+        $service = Service::bookable()
             ->with([
                 'addons' => fn($q) => $q->where('is_active', true)->orderBy('id'),
                 'prices' => fn($q) => $q->where('is_active', true)

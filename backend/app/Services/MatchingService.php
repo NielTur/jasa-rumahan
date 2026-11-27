@@ -5,10 +5,12 @@ namespace App\Services;
 use App\Models\Order;
 use App\Models\OrderMitraAttempt;
 use App\Support\OrderStatus;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 // Pencarian mitra bertahap (docs desain 9.3): satu mitra per attempt, dicatat di order_mitra_attempts.
 // Batas waktu dan batas percobaan dari config/marketplace.php (B-6), bukan angka literal.
+// D-25: pencarian HANYA berjalan untuk order yang pembayarannya sudah 'paid'.
 class MatchingService
 {
     public function __construct(
@@ -43,6 +45,11 @@ class MatchingService
                     ->where('status', 'offered')
                     ->update(['status' => 'expired', 'responded_at' => now()]);
 
+                return $locked;
+            }
+
+            // D-25: order yang belum dibayar tidak boleh ditawarkan ke mitra mana pun
+            if (!$locked->payments()->where('payment_status', 'paid')->exists()) {
                 return $locked;
             }
 
@@ -85,13 +92,21 @@ class MatchingService
         });
     }
 
-    // Untuk scheduler: proses semua order yang punya offer kedaluwarsa. Mengembalikan jumlah order.
+    // Untuk scheduler: proses semua order yang punya offer kedaluwarsa, ditambah order berstatus
+    // searching_mitra (sudah dibayar) yang tidak punya offer aktif sama sekali, misalnya karena
+    // proses mati tepat setelah webhook. advance() aman dipanggil berulang. Mengembalikan jumlah order.
     public function processAllExpired(): int
     {
-        $ids = OrderMitraAttempt::where('status', 'offered')
+        $expired = OrderMitraAttempt::where('status', 'offered')
             ->where('offered_at', '<=', $this->deadline())
-            ->pluck('order_id')
-            ->unique();
+            ->pluck('order_id');
+
+        $tanpaOffer = Order::where('order_status', OrderStatus::SEARCHING_MITRA)
+            ->whereHas('payments', fn($q) => $q->where('payment_status', 'paid'))
+            ->whereNotIn('id', OrderMitraAttempt::where('status', 'offered')->select('order_id'))
+            ->pluck('id');
+
+        $ids = $expired->merge($tanpaOffer)->unique();
 
         foreach ($ids as $id) {
             $order = Order::find($id);
@@ -108,19 +123,33 @@ class MatchingService
         return now()->subSeconds((int) config('marketplace.mitra_response_seconds'));
     }
 
+    // D-26: pembayaran sudah masuk tapi tidak ada mitra. Order dibatalkan dan uang customer
+    // ditandai refund_pending (refund penuh); Admin memprosesnya manual (D-08).
+    // Dipanggil di dalam transaksi advance(), jadi urutan kunci tetap order -> payment.
     private function cancelNoMitra(Order $order): Order
     {
-        return $this->status->transition(
+        $cancelled = $this->status->transition(
             $order,
             OrderStatus::CANCELLED,
             null,
             'Tidak ada mitra yang menerima pesanan.',
             'system'
         );
+
+        $cancelled->payments()
+            ->where('payment_status', 'paid')
+            ->get()
+            ->each(fn($p) => $p->update([
+                'payment_status' => 'refund_pending',
+                'refund_amount' => $p->amount,
+            ]));
+
+        return $cancelled;
     }
 
-    // D-16: mitra eligible yang belum pernah ditawari. Order aktif paling sedikit di hari itu
-    // lebih dulu, sisanya acak. service_area tidak dipakai di MVP.
+    // D-16: mitra eligible yang belum pernah ditawari.
+    // Prioritaskan mitra yang sedang online/aktif di aplikasi (token Sanctum dipakai <= 10 menit terakhir),
+    // lalu beban order aktif paling sedikit di hari itu, sisanya acak. service_area tidak dipakai di MVP.
     private function nextCandidate(Order $order): ?int
     {
         $slot = $this->scheduling->findSlot($order->scheduled_at);
@@ -144,9 +173,24 @@ class MatchingService
             ->groupBy('mitra_id')
             ->pluck('total', 'mitra_id');
 
+        // Deteksi mitra yang sedang aktif membuka aplikasi Mitra (heartbeat cache atau Sanctum <= 10 menit).
+        $onlineByToken = DB::table('mitra_profiles')
+            ->join('personal_access_tokens', function ($join) {
+                $join->on('personal_access_tokens.tokenable_id', '=', 'mitra_profiles.user_id')
+                    ->where('personal_access_tokens.tokenable_type', '=', \App\Models\User::class);
+            })
+            ->whereIn('mitra_profiles.id', $candidates)
+            ->where('personal_access_tokens.last_used_at', '>=', now()->subMinutes(10))
+            ->distinct()
+            ->pluck('mitra_profiles.id')
+            ->flip();
+
         return $candidates
             ->shuffle()
-            ->sortBy(fn($id) => $load->get($id, 0))
+            ->sortBy(fn($id) => [
+                (Cache::has("mitra:online:{$id}") || $onlineByToken->has($id)) ? 0 : 1,
+                (int) $load->get($id, 0),
+            ])
             ->values()
             ->first();
     }
