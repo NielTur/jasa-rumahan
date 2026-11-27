@@ -8,8 +8,13 @@ import 'order_detail_page.dart';
 
 class OrdersPage extends StatefulWidget {
   final int refreshTick;
+  final bool initialShowHistory;
 
-  const OrdersPage({super.key, this.refreshTick = 0});
+  const OrdersPage({
+    super.key,
+    this.refreshTick = 0,
+    this.initialShowHistory = false,
+  });
 
   @override
   State<OrdersPage> createState() => _OrdersPageState();
@@ -18,13 +23,14 @@ class OrdersPage extends StatefulWidget {
 class _OrdersPageState extends State<OrdersPage> {
   final _service = MitraOrderService();
   List<MitraOrder> _orders = [];
-  bool _showHistory = false;
+  late bool _showHistory;
   bool _loading = true;
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    _showHistory = widget.initialShowHistory;
     _loadOrders();
   }
 

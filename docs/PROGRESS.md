@@ -7,10 +7,10 @@
 
 | Item | Isi |
 |---|---|
-| Fase aktif | Alur Penuh Customer–Mitra (D-25) + Revisi Dosen (CR-17..CR-19) + Revisi Kelompok & Uji Manual (CR-20..CR-26) |
+| Fase aktif | Alur Penuh Customer–Mitra (D-25) + Revisi Dosen (CR-17..CR-19) + Revisi Kelompok & UI/UX AI Studio (CR-20..CR-27) |
 | Terakhir diperbarui | 27 Nov 2026 |
 | Branch kerja | `feat/flutter-unified` |
-| Selesai di sesi ini | Hapus bagian Jadwal Operasional di Profil Mitra + tombol Aktif/Nonaktif langsung di Beranda Mitra, banner layanan aktif di Tawaran Masuk, heartbeat Cache `mitra:online:{id}` untuk prioritas matching, aktivasi PHP 8.3 OPcache pada Apache Multi-Thread (`start-demo.ps1`), serta perbaikan timeout `sendTimeout` Dio Web |
+| Selesai di sesi ini | Redesign UI/UX Customer App (`OrderDetailPage`, `AccountPage`) & Mitra App (`DashboardPage`, `ProfilePage`, `MainNavigationPage`, `OrdersPage`) sesuai 9 mockup AI Studio Eco Green & Warm Neutral (CR-27), dengan seluruh data dari API Laravel nyata serta menjaga Chat in-app (CR-17) dan Laporan Foto (CR-18). `dart analyze` bersih (`No issues found!`), widget test Customer (`3/3`) & Mitra (`1/1`) lulus |
 | Cara menjalankan | Jalankan `powershell -ExecutionPolicy Bypass -File scripts/start-demo.ps1` dari root repo `jasa-rumahan-flutter` |
 
 ## Versi terpasang (isi dari output perintah, jangan menebak)
@@ -24,6 +24,17 @@
 | Dio, shared_preferences, intl, webview_flutter (`pubspec.lock`) | terpasang di `packages/core` & masing-masing app |
 
 ## Log sesi (terbaru di atas)
+
+### 2026-11-27 · Redesign UI/UX CustAPP & MitraAPP sesuai Mockup AI Studio (CR-27)
+
+- AI: Antigravity · Fase: Penyelarasan UI/UX & Polish Presentasi
+- Selesai:
+  - Customer App: pembaruan `apps/customer_app/lib/ui/order_detail_page.dart` (Hero Card terpadu, status pencarian mitra animatif, tracker 3 langkah `Mitra OTW → Mitra Tiba → Selesai`, kartu Mitra Terverifikasi dengan `Salin No. HP` + `Chat Mitra` tanpa WhatsApp, foto laporan hasil kerja zoomable, dan Midtrans Snap popup) serta `apps/customer_app/lib/ui/account_page.dart` (`Akun & Riwayat Saya` dengan alamat tersimpan & riwayat pesanan langsung).
+  - Mitra App: pembaruan `apps/mitra_app/lib/ui/dashboard_page.dart` (header `Online`/`Offline`, 3 KPI nyata dari API `Order Selesai / Jasa Aktif / Tawaran Baru`, kartu Hero Hijau Tua `#1B4332` `Penawaran Pesanan Masuk` dengan hitung mundur + `Tolak`/`Terima Order` langsung di Beranda, kartu Tugas Aktif dengan `Salin No. HP` + `Chat Customer` + 4 tahap pengerjaan), `apps/mitra_app/lib/ui/profile_page.dart` (identitas `APPROVED`, ringkasan nyata `INFORMASI PENDAPATAN MITRA` dari pesanan `completed`, form inline `Wilayah Layanan Aktif`, dan `RIWAYAT PEKERJAAN SELESAI`), `apps/mitra_app/lib/ui/orders_page.dart` (`initialShowHistory`), dan `apps/mitra_app/lib/ui/main_navigation_page.dart` (navigasi ringkas 3 tab `Beranda | Layanan | Profil` dengan dot notifikasi tawaran baru).
+  - Verifikasi: `dart analyze packages/core apps/customer_app apps/mitra_app` -> **No issues found!**; `flutter test` Customer App -> **3/3 passed**; `flutter test` Mitra App -> **1/1 passed**.
+- Keputusan baru: CR-27 disetujui dan dicatat di `docs/DECISIONS.md`. Fitur mockup yang bertentangan dengan aturan proyek (tombol WhatsApp, rating fiktif, data kendaraan, tombol dummy status) sengaja tidak dimasukkan demi menjaga kepatuhan CR-17/CR-18 & `AI_RULES.md`.
+- Bug diketahui: (kosong di analisis & widget test; perlu Hot Restart `R` di terminal Flutter + refresh Chrome untuk melihat UI baru secara langsung).
+- Berikutnya: 1) Uji manual visual & alur penuh di Chrome (`5001` & `5002`) setelah Hot Restart `R`. 2) Ambil tangkapan layar tampilan baru untuk dokumen presentasi/manual book.
 
 ### 2026-11-25 · Revisi Kelompok (CR-20..CR-23) dan perbaikan bug live Chrome
 

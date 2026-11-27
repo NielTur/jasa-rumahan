@@ -1,12 +1,15 @@
 import 'package:core/core.dart';
 import 'package:flutter/material.dart';
 
+import '../theme/app_colors.dart';
 import 'dashboard_page.dart';
-import 'offers_page.dart';
-import 'orders_page.dart';
 import 'profile_page.dart';
 import 'services_page.dart';
 
+/// Navigasi utama Mitra App (CR-27):
+/// Diselaraskan dengan desain ringkas 3 tab (Beranda | Layanan | Profil) agar
+/// penawaran masuk dan tugas aktif langsung dapat direspons dari Beranda tanpa
+/// berpindah banyak tab, sementara riwayat selesai tersedia di Profil.
 class MainNavigationPage extends StatefulWidget {
   final AuthUser user;
   final Future<void> Function() onLogout;
@@ -23,18 +26,17 @@ class MainNavigationPage extends StatefulWidget {
 
 class _MainNavigationPageState extends State<MainNavigationPage> {
   int _selectedIndex = 0;
+  int _incomingOffersCount = 0;
 
-  /// Tick penyegaran per tab agar tombol Refresh hanya memuat ulang tab yang aktif.
-  final List<int> _tabTicks = [0, 0, 0, 0, 0];
+  /// Tick penyegaran per tab agar tombol Refresh hanya memuat ulang tab aktif.
+  final List<int> _tabTicks = [0, 0, 0];
 
   /// Lazy-load tab agar saat pertama kali membuka Mitra App tidak menembakkan
-  /// 5 halaman API secara bersamaan (mencegah antrean & timeout server lokal).
+  /// seluruh halaman API secara bersamaan.
   final Set<int> _loadedTabs = {0};
 
   static const _titles = [
     'Beranda Mitra',
-    'Tawaran Masuk',
-    'Tugas Pesanan',
     'Layanan Saya',
     'Profil Mitra',
   ];
@@ -61,15 +63,6 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
       );
   }
 
-  void _handleOfferAccepted() {
-    setState(() {
-      _loadedTabs.add(2);
-      _tabTicks[0]++;
-      _tabTicks[2]++;
-      _selectedIndex = 2;
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     final pages = <Widget>[
@@ -77,24 +70,18 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
         user: widget.user,
         refreshTick: _tabTicks[0],
         isActive: _selectedIndex == 0,
-        onOpenOffersTab: () => _selectTab(1),
+        onOpenServicesTab: () => _selectTab(1),
+        onOffersCountChanged: (count) {
+          if (mounted && _incomingOffersCount != count) {
+            setState(() => _incomingOffersCount = count);
+          }
+        },
       ),
       _loadedTabs.contains(1)
-          ? OffersPage(
-              refreshTick: _tabTicks[1],
-              isActive: _selectedIndex == 1,
-              onOfferAccepted: _handleOfferAccepted,
-              onOpenServicesTab: () => _selectTab(3),
-            )
+          ? ServicesPage(refreshTick: _tabTicks[1])
           : const SizedBox.shrink(),
       _loadedTabs.contains(2)
-          ? OrdersPage(refreshTick: _tabTicks[2])
-          : const SizedBox.shrink(),
-      _loadedTabs.contains(3)
-          ? ServicesPage(refreshTick: _tabTicks[3])
-          : const SizedBox.shrink(),
-      _loadedTabs.contains(4)
-          ? ProfilePage(refreshTick: _tabTicks[4])
+          ? ProfilePage(refreshTick: _tabTicks[2])
           : const SizedBox.shrink(),
     ];
 
@@ -119,28 +106,26 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
         onDestinationSelected: _selectTab,
-        destinations: const [
+        destinations: [
           NavigationDestination(
-            icon: Icon(Icons.home_work_outlined),
-            selectedIcon: Icon(Icons.home_work_rounded),
+            icon: Badge(
+              isLabelVisible: _incomingOffersCount > 0,
+              backgroundColor: AppColors.amberWarning,
+              child: const Icon(Icons.home_work_outlined),
+            ),
+            selectedIcon: Badge(
+              isLabelVisible: _incomingOffersCount > 0,
+              backgroundColor: AppColors.amberWarning,
+              child: const Icon(Icons.home_work_rounded),
+            ),
             label: 'Beranda',
           ),
-          NavigationDestination(
-            icon: Icon(Icons.notifications_active_outlined),
-            selectedIcon: Icon(Icons.notifications_active_rounded),
-            label: 'Tawaran',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.assignment_outlined),
-            selectedIcon: Icon(Icons.assignment_rounded),
-            label: 'Pesanan',
-          ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.handyman_outlined),
             selectedIcon: Icon(Icons.handyman_rounded),
             label: 'Layanan',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.person_outline_rounded),
             selectedIcon: Icon(Icons.person_rounded),
             label: 'Profil',

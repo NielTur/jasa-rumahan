@@ -2,26 +2,39 @@ import 'dart:async';
 
 import 'package:core/core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../service/dashboard_service.dart';
+import '../service/mitra_offer_service.dart';
+import '../service/mitra_order_service.dart';
 import '../service/mitra_profile_service.dart';
+import '../service/mitra_services_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import 'mitra_chat_page.dart';
 import 'order_detail_page.dart';
 
+/// Beranda Mitra (CR-27):
+/// Menyelaraskan tampilan dengan mockup Eco Green & Warm Neutral (60-30-10):
+/// - Header identitas Mitra + toggle cepat Online/Offline.
+/// - 3 kartu ringkasan KPI nyata dari API (Order Selesai, Jasa Aktif, Tawaran Baru).
+/// - Kartu Hero Hijau Tua (#1B4332) untuk setiap Penawaran Pesanan Masuk langsung di Beranda.
+/// - Kartu Tugas Aktif dengan Salin No. HP + Chat Customer di aplikasi (CR-17, tanpa WhatsApp),
+///   progres 4 tahap, dan akses langsung ke detail pekerjaan & unggah foto bukti (CR-18).
 class DashboardPage extends StatefulWidget {
   final AuthUser user;
   final int refreshTick;
   final bool isActive;
-  final VoidCallback? onOpenOffersTab;
+  final VoidCallback? onOpenServicesTab;
+  final ValueChanged<int>? onOffersCountChanged;
 
   const DashboardPage({
     super.key,
     required this.user,
     this.refreshTick = 0,
     this.isActive = true,
-    this.onOpenOffersTab,
+    this.onOpenServicesTab,
+    this.onOffersCountChanged,
   });
 
   @override
@@ -29,26 +42,44 @@ class DashboardPage extends StatefulWidget {
 }
 
 class _DashboardPageState extends State<DashboardPage> {
-  final DashboardService _service = DashboardService();
+  final DashboardService _dashboardService = DashboardService();
+  final MitraOfferService _offerService = MitraOfferService();
+  final MitraOrderService _orderService = MitraOrderService();
   final MitraProfileService _profileService = MitraProfileService();
+  final MitraServicesService _servicesService = MitraServicesService();
 
-  DashboardData? _data;
-  Timer? _pollTimer;
+  List<MitraOffer> _offers = [];
+  List<MitraOrder> _activeOrders = [];
+  List<String> _activeServiceNames = [];
+  int _completedCount = 0;
+
   bool _isLoading = true;
   bool _isAvailable = true;
   bool _togglingAvailability = false;
+  String? _serviceArea;
   String? _error;
+
+  final Set<int> _processingOffers = {};
+  Timer? _pollTimer;
+  Timer? _countdownTimer;
 
   @override
   void initState() {
     super.initState();
-    _loadDashboard();
-    _loadAvailabilityStatus();
+    _loadAll();
     _pollTimer = Timer.periodic(
       const Duration(seconds: 8),
       (_) {
         if (widget.isActive) {
           _loadDashboard(silent: true);
+        }
+      },
+    );
+    _countdownTimer = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) {
+        if (mounted && widget.isActive && _offers.isNotEmpty) {
+          setState(() {});
         }
       },
     );
@@ -58,57 +89,51 @@ class _DashboardPageState extends State<DashboardPage> {
   void didUpdateWidget(covariant DashboardPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.isActive && oldWidget.refreshTick != widget.refreshTick) {
-      _loadDashboard(silent: true);
-      _loadAvailabilityStatus();
-    }
-  }
-
-  Future<void> _loadAvailabilityStatus() async {
-    try {
-      final profile = await _profileService.getProfile();
-      if (!mounted) return;
-      setState(() => _isAvailable = profile.isAvailable);
-    } catch (_) {}
-  }
-
-  Future<void> _toggleAvailability() async {
-    if (_togglingAvailability) return;
-    final target = !_isAvailable;
-    setState(() => _togglingAvailability = true);
-
-    try {
-      final updated = await _profileService.updateProfile(isAvailable: target);
-      if (!mounted) return;
-      setState(() => _isAvailable = updated.isAvailable);
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              updated.isAvailable
-                  ? 'Status Mitra: Aktif menerima pesanan.'
-                  : 'Status Mitra: Nonaktif sementara.',
-            ),
-          ),
-        );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            e is ApiException ? e.message : 'Gagal mengubah status aktif.',
-          ),
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _togglingAvailability = false);
+      _loadAll(silent: true);
     }
   }
 
   @override
   void dispose() {
     _pollTimer?.cancel();
+    _countdownTimer?.cancel();
     super.dispose();
+  }
+
+  Future<void> _loadAll({bool silent = false}) async {
+    await Future.wait([
+      _loadDashboard(silent: silent),
+      _loadMetaSummary(),
+    ]);
+  }
+
+  Future<void> _loadMetaSummary() async {
+    try {
+      final results = await Future.wait<dynamic>([
+        _profileService.getProfile(),
+        _servicesService.getServices(),
+        _orderService.getOrders(history: true),
+      ]);
+      if (!mounted) return;
+
+      final profile = results[0] as MitraProfile;
+      final services = results[1] as List<MitraServiceItem>;
+      final history = results[2] as List<MitraOrder>;
+
+      setState(() {
+        _isAvailable = profile.isAvailable;
+        _serviceArea = profile.serviceArea;
+        _activeServiceNames = services
+            .where((item) => item.selected)
+            .map((item) => item.serviceName)
+            .toList();
+        _completedCount = history
+            .where((order) => order.orderStatus == 'completed')
+            .length;
+      });
+    } catch (_) {
+      // Ringkasan meta bersifat pendamping agar tidak mengganggu muat utama.
+    }
   }
 
   Future<void> _loadDashboard({bool silent = false}) async {
@@ -120,22 +145,142 @@ class _DashboardPageState extends State<DashboardPage> {
     }
 
     try {
-      final result = await _service.getDashboardData();
+      final result = await _dashboardService.getDashboardData();
       if (!mounted) return;
+
+      final parsedOffers = result.offers
+          .map((raw) => MitraOffer.fromJson(raw))
+          .toList();
+      final parsedOrders = result.orders
+          .map((raw) => MitraOrder.fromJson(raw))
+          .toList();
+
       setState(() {
-        _data = result;
+        _offers = parsedOffers;
+        _activeOrders = parsedOrders;
         _error = null;
       });
+      widget.onOffersCountChanged?.call(parsedOffers.length);
     } catch (error) {
       if (!mounted || silent) return;
       setState(
         () => _error = error is ApiException
             ? error.message
-            : 'Gagal mengambil data dashboard.',
+            : 'Gagal mengambil data beranda mitra.',
       );
     } finally {
       if (mounted && !silent) setState(() => _isLoading = false);
     }
+  }
+
+  Future<void> _toggleAvailability() async {
+    if (_togglingAvailability) return;
+    final target = !_isAvailable;
+    setState(() => _togglingAvailability = true);
+
+    try {
+      final updated = await _profileService.updateProfile(isAvailable: target);
+      if (!mounted) return;
+      setState(() => _isAvailable = updated.isAvailable);
+      _showSnack(
+        updated.isAvailable
+            ? 'Status Mitra: Online — siap menerima pesanan.'
+            : 'Status Mitra: Offline sementara.',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _showSnack(
+        e is ApiException ? e.message : 'Gagal mengubah status online.',
+        isError: true,
+      );
+    } finally {
+      if (mounted) setState(() => _togglingAvailability = false);
+    }
+  }
+
+  Future<void> _handleOffer(MitraOffer offer, {required bool accept}) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(accept ? 'Terima Penawaran?' : 'Tolak Penawaran?'),
+        content: Text(
+          accept
+              ? 'Terima pesanan ${offer.serviceName} (${offer.propertySizeName}) senilai ${AppFormatters.currency(offer.totalPrice)}?'
+              : 'Yakin ingin melewatkan tawaran ${offer.serviceName}?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            style: accept
+                ? FilledButton.styleFrom(backgroundColor: AppColors.forestDeep)
+                : FilledButton.styleFrom(
+                    backgroundColor: AppColors.coralDanger,
+                  ),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(accept ? 'Terima Order' : 'Tolak'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _processingOffers.add(offer.attemptId));
+    try {
+      if (accept) {
+        final order = await _offerService.acceptOffer(offer.attemptId);
+        if (!mounted) return;
+        await _loadAll(silent: true);
+        if (!mounted) return;
+
+        _showSnack('Pesanan #${order.orderCode} berhasil diterima!');
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => OrderDetailPage(orderCode: order.orderCode),
+          ),
+        );
+        if (mounted) _loadAll(silent: true);
+      } else {
+        await _offerService.rejectOffer(offer.attemptId);
+        if (!mounted) return;
+        _showSnack('Penawaran dilewatkan.');
+        await _loadDashboard(silent: true);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      _showSnack(
+        error is ApiException ? error.message : 'Tindakan gagal diproses.',
+        isError: true,
+      );
+      await _loadDashboard(silent: true);
+    } finally {
+      if (mounted) setState(() => _processingOffers.remove(offer.attemptId));
+    }
+  }
+
+  Future<void> _copyPhone(String phone) async {
+    final clean = phone.trim();
+    if (clean.isEmpty || clean == '-') {
+      _showSnack('Nomor HP customer belum tersedia.');
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: clean));
+    if (!mounted) return;
+    _showSnack('Nomor HP customer disalin: $clean');
+  }
+
+  void _showSnack(String message, {bool isError = false}) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: isError ? AppColors.coralDanger : null,
+        ),
+      );
   }
 
   String _initials(String fullName) {
@@ -144,9 +289,6 @@ class _DashboardPageState extends State<DashboardPage> {
     if (parts.length == 1) return parts.first[0].toUpperCase();
     return '${parts.first[0]}${parts[1][0]}'.toUpperCase();
   }
-
-  Map<String, dynamic> _map(dynamic value) =>
-      value is Map ? Map<String, dynamic>.from(value) : {};
 
   String _statusLabel(String status) {
     const labels = {
@@ -162,57 +304,84 @@ class _DashboardPageState extends State<DashboardPage> {
     return labels[status] ?? status;
   }
 
+  String _formatCountdown(DateTime? expiresAt) {
+    if (expiresAt == null) return 'Siap Diambil';
+    final diff = expiresAt.toUtc().difference(DateTime.now().toUtc());
+    if (diff.isNegative) return 'Segera Berakhir';
+    final mins = diff.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final secs = diff.inSeconds.remainder(60).toString().padLeft(2, '0');
+    if (diff.inHours > 0) {
+      return '${diff.inHours}:$mins:$secs';
+    }
+    return '$mins:$secs';
+  }
+
   @override
   Widget build(BuildContext context) {
     return RefreshIndicator(
-      onRefresh: _loadDashboard,
+      onRefresh: () => _loadAll(),
       child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
         children: [
           _buildMitraIdentityHeader(),
-          const SizedBox(height: 18),
-          if (_isLoading && _data == null)
+          const SizedBox(height: 16),
+          if (_isLoading && _offers.isEmpty && _activeOrders.isEmpty)
             const Padding(
               padding: EdgeInsets.all(48),
               child: Center(child: CircularProgressIndicator()),
             )
-          else if (_error != null && _data == null)
-            _ErrorView(message: _error!, onRetry: _loadDashboard)
-          else if (_data != null) ...[
+          else if (_error != null && _offers.isEmpty && _activeOrders.isEmpty)
+            _ErrorView(message: _error!, onRetry: () => _loadAll())
+          else ...[
+            _buildKpiRow(),
+            const SizedBox(height: 12),
+            _buildActiveServicesStrip(),
+            if (_offers.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              ..._offers.map(_buildIncomingOfferHeroCard),
+            ],
+            const SizedBox(height: 20),
             Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Expanded(
-                  child: _SummaryCard(
-                    title: 'Tawaran Baru',
-                    value: '${_data!.offers.length}',
-                    highlight: _data!.offers.isNotEmpty,
-                  ),
+                Text(
+                  'Tugas Aktif Saat Ini',
+                  style: Theme.of(context).textTheme.titleMedium,
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _SummaryCard(
-                    title: 'Tugas Aktif',
-                    value: '${_data!.orders.length}',
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _activeOrders.isNotEmpty
+                        ? AppColors.mintTint
+                        : AppColors.surfaceSand,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    '${_activeOrders.length} Aktif',
+                    style: AppTheme.mono(
+                      fontSize: 11,
+                      color: _activeOrders.isNotEmpty
+                          ? AppColors.forestDeep
+                          : AppColors.mutedStone,
+                    ),
                   ),
                 ),
               ],
             ),
-            if (_data!.offers.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              _buildIncomingOffersBanner(_data!.offers.length),
-            ],
-            const SizedBox(height: 22),
-            Text(
-              'Tugas Aktif Saat Ini',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
             const SizedBox(height: 10),
-            if (_data!.orders.isEmpty)
-              const _EmptyView(
-                message: 'Belum ada tugas aktif. Pantau tab Tawaran untuk order baru.',
+            if (_activeOrders.isEmpty)
+              _EmptyView(
+                message: _isAvailable
+                    ? 'Belum ada tugas aktif. Pesanan lunas yang sesuai layanan Anda akan muncul otomatis di atas.'
+                    : 'Status Anda sedang Offline. Aktifkan tombol Online di kanan atas untuk mulai menerima pesanan.',
+                onRefresh: () => _loadAll(),
               )
             else
-              ..._data!.orders.map(_buildActiveTaskCard),
+              ..._activeOrders.map(_buildActiveTaskCard),
           ],
         ],
       ),
@@ -220,6 +389,10 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   Widget _buildMitraIdentityHeader() {
+    final areaLabel = (_serviceArea != null && _serviceArea!.trim().isNotEmpty)
+        ? _serviceArea!.trim()
+        : 'Area layanan belum diatur';
+
     return Row(
       children: [
         Container(
@@ -249,32 +422,41 @@ class _DashboardPageState extends State<DashboardPage> {
                   Flexible(
                     child: Text(
                       widget.user.fullName,
-                      style: Theme.of(context).textTheme.titleMedium,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 5),
                   const Icon(
                     Icons.verified_outlined,
-                    size: 18,
+                    size: 17,
                     color: AppColors.emeraldActive,
                   ),
                 ],
               ),
+              const SizedBox(height: 2),
               Text(
-                'Mitra HomeCare · ${widget.user.phone}',
+                '${_activeServiceNames.length} Jasa Aktif · $areaLabel',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
           ),
         ),
+        const SizedBox(width: 8),
         InkWell(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(24),
           onTap: _togglingAvailability ? null : _toggleAvailability,
-          child: Container(
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
               color: _isAvailable ? AppColors.mintTint : AppColors.surfaceSand,
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(24),
               border: Border.all(
                 color: _isAvailable
                     ? AppColors.emeraldActive
@@ -300,12 +482,12 @@ class _DashboardPageState extends State<DashboardPage> {
                   ),
                 const SizedBox(width: 5),
                 Text(
-                  _isAvailable ? 'Aktif' : 'Nonaktif',
+                  _isAvailable ? 'Online' : 'Offline',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: _isAvailable
                         ? AppColors.forestDeep
                         : AppColors.mutedStone,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
               ],
@@ -316,47 +498,344 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
-  Widget _buildIncomingOffersBanner(int count) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(16),
-      onTap: widget.onOpenOffersTab,
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: AppColors.mintTint.withValues(alpha: 0.7),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.emeraldActive),
+  Widget _buildKpiRow() {
+    return Row(
+      children: [
+        Expanded(
+          child: _KpiTile(
+            label: 'Order Selesai',
+            value: '$_completedCount',
+            icon: Icons.task_alt_rounded,
+          ),
         ),
-        child: Row(
-          children: [
-            const Icon(
-              Icons.notifications_active_rounded,
-              color: AppColors.forestDeep,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'Ada $count penawaran order baru siap diambil!',
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  color: AppColors.forestDeep,
-                ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _KpiTile(
+            label: 'Jasa Aktif',
+            value: '${_activeServiceNames.length}/5',
+            icon: Icons.handyman_outlined,
+            onTap: widget.onOpenServicesTab,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _KpiTile(
+            label: 'Tawaran Baru',
+            value: '${_offers.length}',
+            icon: Icons.notifications_active_outlined,
+            highlight: _offers.isNotEmpty,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildActiveServicesStrip() {
+    final hasServices = _activeServiceNames.isNotEmpty;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: hasServices
+            ? Colors.white
+            : AppColors.amberWarning.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: hasServices
+              ? AppColors.borderHairline
+              : AppColors.amberWarning.withValues(alpha: 0.45),
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            hasServices
+                ? Icons.check_circle_outline_rounded
+                : Icons.warning_amber_rounded,
+            size: 18,
+            color: hasServices
+                ? AppColors.emeraldActive
+                : AppColors.amberWarning,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              hasServices
+                  ? 'Keahlian aktif: ${_activeServiceNames.join(', ')}'
+                  : 'Belum ada layanan dipilih. Pilih minimal 1 layanan agar menerima tawaran.',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: AppColors.charcoalSlate,
+                fontWeight: hasServices ? FontWeight.w500 : FontWeight.w700,
               ),
             ),
-            const Icon(
-              Icons.arrow_forward_ios_rounded,
-              size: 15,
-              color: AppColors.forestDeep,
+          ),
+          if (widget.onOpenServicesTab != null) ...[
+            const SizedBox(width: 6),
+            TextButton(
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: widget.onOpenServicesTab,
+              child: const Text('Ubah'),
             ),
           ],
-        ),
+        ],
       ),
     );
   }
 
-  Widget _buildActiveTaskCard(Map<String, dynamic> raw) {
-    final order = MitraOrder.fromJson(raw);
-    final payment = _map(raw['payment']);
-    final isPaid = payment['payment_status'] == 'paid';
+  Widget _buildIncomingOfferHeroCard(MitraOffer offer) {
+    final isBusy = _processingOffers.contains(offer.attemptId);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: AppColors.forestDeep,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.forestDeep.withValues(alpha: 0.18),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.notifications_active_rounded,
+                size: 17,
+                color: Color(0xFFFDE68A),
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  'Penawaran Pesanan Masuk',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: AppColors.mintTint,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.timer_outlined,
+                      size: 13,
+                      color: Color(0xFFFDE68A),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      _formatCountdown(offer.expiresAt),
+                      style: AppTheme.mono(
+                        fontSize: 11,
+                        color: const Color(0xFFFDE68A),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            offer.serviceName,
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              color: Colors.white,
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            '${offer.propertySizeName} · Tawaran #${offer.attemptNumber} · Sudah Dibayar Lunas',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Colors.white.withValues(alpha: 0.78),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.09),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.12),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Nilai Layanan',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: Colors.white70,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          AppFormatters.currency(offer.totalPrice),
+                          style: AppTheme.mono(
+                            fontSize: 18,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.sageFresh.withValues(alpha: 0.22),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        '± ${offer.durationMinutes} mnt',
+                        style: AppTheme.mono(
+                          fontSize: 11,
+                          color: AppColors.mintTint,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (offer.scheduledAt != null) ...[
+                  const SizedBox(height: 10),
+                  Divider(
+                    height: 1,
+                    color: Colors.white.withValues(alpha: 0.12),
+                  ),
+                  const SizedBox(height: 9),
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.event_available_outlined,
+                        size: 15,
+                        color: AppColors.mintTint,
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Text(
+                          'Jadwal: ${AppFormatters.dateTime(offer.scheduledAt!)} WIB',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                if (offer.addons.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.add_circle_outline_rounded,
+                        size: 15,
+                        color: AppColors.mintTint,
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Text(
+                          'Tambahan: ${offer.addons.map((a) => '${a.name} x${a.quantity}').join(', ')}',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: Colors.white.withValues(alpha: 0.85),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    backgroundColor: Colors.white.withValues(alpha: 0.08),
+                    side: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.25),
+                    ),
+                    minimumSize: const Size.fromHeight(46),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  onPressed: isBusy
+                      ? null
+                      : () => _handleOffer(offer, accept: false),
+                  child: const Text('Tolak'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 2,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.sageFresh,
+                    foregroundColor: AppColors.forestDeep,
+                    minimumSize: const Size.fromHeight(46),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  onPressed: isBusy
+                      ? null
+                      : () => _handleOffer(offer, accept: true),
+                  icon: isBusy
+                      ? const SizedBox(
+                          width: 17,
+                          height: 17,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AppColors.forestDeep,
+                          ),
+                        )
+                      : const Icon(Icons.check_circle_rounded, size: 18),
+                  label: const Text(
+                    'Terima Order',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActiveTaskCard(MitraOrder order) {
+    final isPaid = order.paymentStatus == 'paid';
 
     final stageIdx = switch (order.orderStatus) {
       'confirmed' => 0,
@@ -370,15 +849,7 @@ class _DashboardPageState extends State<DashboardPage> {
       margin: const EdgeInsets.only(bottom: 14),
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
-        onTap: () async {
-          await Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => OrderDetailPage(orderCode: order.orderCode),
-            ),
-          );
-          if (mounted) _loadDashboard(silent: true);
-        },
+        onTap: () => _openOrderDetail(order.orderCode),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -411,7 +882,9 @@ class _DashboardPageState extends State<DashboardPage> {
                       children: [
                         Text(
                           order.serviceName,
-                          style: Theme.of(context).textTheme.titleMedium,
+                          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                         const SizedBox(height: 2),
                         Text(
@@ -465,7 +938,7 @@ class _DashboardPageState extends State<DashboardPage> {
                     vertical: 8,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.surfaceSand.withValues(alpha: 0.6),
+                    color: AppColors.surfaceSand.withValues(alpha: 0.65),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Row(
@@ -492,10 +965,10 @@ class _DashboardPageState extends State<DashboardPage> {
               ],
               const SizedBox(height: 12),
               Container(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(13),
                 decoration: BoxDecoration(
                   color: AppColors.canvasCream,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: AppColors.borderHairline),
                 ),
                 child: Column(
@@ -538,14 +1011,61 @@ class _DashboardPageState extends State<DashboardPage> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
+                    if (order.addressNotes != null &&
+                        order.addressNotes!.trim().isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Padding(
+                        padding: const EdgeInsets.only(left: 22),
+                        child: Text(
+                          'Patokan: ${order.addressNotes!.trim()}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    ],
+                    if (order.customerNote != null &&
+                        order.customerNote!.trim().isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Padding(
+                        padding: const EdgeInsets.only(left: 22),
+                        child: Text(
+                          'Catatan: ${order.customerNote!.trim()}',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: AppColors.charcoalSlate,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
                     Row(
                       children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.charcoalSlate,
+                              backgroundColor: Colors.white,
+                              side: const BorderSide(
+                                color: AppColors.borderHairline,
+                              ),
+                              minimumSize: const Size.fromHeight(42),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            onPressed: () => _copyPhone(order.customerPhone),
+                            icon: const Icon(Icons.copy_rounded, size: 15),
+                            label: const Text('Salin No. HP'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: FilledButton.tonalIcon(
                             style: FilledButton.styleFrom(
                               backgroundColor: AppColors.mintTint,
                               foregroundColor: AppColors.forestDeep,
+                              minimumSize: const Size.fromHeight(42),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
                             ),
                             onPressed: () {
                               Navigator.push(
@@ -560,34 +1080,9 @@ class _DashboardPageState extends State<DashboardPage> {
                             },
                             icon: const Icon(
                               Icons.chat_bubble_outline_rounded,
-                              size: 17,
+                              size: 16,
                             ),
-                            label: const Text('Chat Aplikasi'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: FilledButton.icon(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: AppColors.forestDeep,
-                              foregroundColor: Colors.white,
-                            ),
-                            onPressed: () async {
-                              await Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => OrderDetailPage(
-                                    orderCode: order.orderCode,
-                                  ),
-                                ),
-                              );
-                              if (mounted) _loadDashboard(silent: true);
-                            },
-                            icon: const Icon(
-                              Icons.arrow_forward_rounded,
-                              size: 17,
-                            ),
-                            label: const Text('Kelola'),
+                            label: const Text('Chat Customer'),
                           ),
                         ),
                       ],
@@ -595,7 +1090,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -612,7 +1107,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 7),
               Row(
                 children: List.generate(4, (i) {
                   const labels = ['Siap', 'OTW', 'Kerja', 'Selesai'];
@@ -638,8 +1133,9 @@ class _DashboardPageState extends State<DashboardPage> {
                               color: active
                                   ? AppColors.forestDeep
                                   : AppColors.mutedStone,
-                              fontWeight:
-                                  active ? FontWeight.w700 : FontWeight.w500,
+                              fontWeight: active
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
                             ),
                           ),
                         ],
@@ -648,63 +1144,138 @@ class _DashboardPageState extends State<DashboardPage> {
                   );
                 }),
               ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.forestDeep,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size.fromHeight(46),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  onPressed: () => _openOrderDetail(order.orderCode),
+                  icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+                  label: const Text('Kelola & Perbarui Progres'),
+                ),
+              ),
             ],
           ),
         ),
       ),
     );
   }
+
+  Future<void> _openOrderDetail(String orderCode) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => OrderDetailPage(orderCode: orderCode),
+      ),
+    );
+    if (mounted) _loadAll(silent: true);
+  }
 }
 
-class _SummaryCard extends StatelessWidget {
-  final String title;
+class _KpiTile extends StatelessWidget {
+  final String label;
   final String value;
+  final IconData icon;
   final bool highlight;
+  final VoidCallback? onTap;
 
-  const _SummaryCard({
-    required this.title,
+  const _KpiTile({
+    required this.label,
     required this.value,
+    required this.icon,
     this.highlight = false,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      color: highlight ? AppColors.mintTint.withValues(alpha: 0.5) : Colors.white,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: Theme.of(context).textTheme.bodySmall),
-            const SizedBox(height: 6),
-            Text(
-              value,
-              style: AppTheme.mono(fontSize: 22, color: AppColors.forestDeep),
-            ),
-          ],
+    final content = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+      decoration: BoxDecoration(
+        color: highlight
+            ? AppColors.mintTint.withValues(alpha: 0.65)
+            : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: highlight ? AppColors.emeraldActive : AppColors.borderHairline,
         ),
       ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            icon,
+            size: 16,
+            color: highlight ? AppColors.forestDeep : AppColors.emeraldActive,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            value,
+            style: AppTheme.mono(
+              fontSize: 18,
+              color: AppColors.forestDeep,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ),
+    );
+
+    if (onTap == null) return content;
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: content,
     );
   }
 }
 
 class _EmptyView extends StatelessWidget {
   final String message;
+  final VoidCallback? onRefresh;
 
-  const _EmptyView({required this.message});
+  const _EmptyView({required this.message, this.onRefresh});
 
   @override
   Widget build(BuildContext context) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(22),
-        child: Center(
-          child: Text(
-            message,
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
+        child: Column(
+          children: [
+            const Icon(
+              Icons.assignment_outlined,
+              size: 36,
+              color: AppColors.mutedStone,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            if (onRefresh != null) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: onRefresh,
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: const Text('Muat Ulang'),
+              ),
+            ],
+          ],
         ),
       ),
     );
