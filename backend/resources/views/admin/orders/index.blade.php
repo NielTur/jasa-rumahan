@@ -3,31 +3,38 @@
 @section('title', 'Pesanan')
 
 @section('content')
-    <h1 class="h4 mb-3">Pesanan</h1>
+    <div class="hc-page-head">
+        <div>
+            <h1 class="hc-page-title">Pesanan</h1>
+            <p class="hc-page-subtitle">Pantau seluruh transaksi pesanan customer, jadwal layanan, dan progres mitra.</p>
+        </div>
+    </div>
 
-    <form method="GET" action="{{ route('admin.orders.index') }}" class="row g-2 mb-3">
-        <div class="col-md-3">
-            <select name="status" class="form-select">
-                <option value="">Semua status</option>
-                @foreach (array_keys(\App\Support\OrderStatus::TRANSITIONS) as $s)
-                    <option value="{{ $s }}" @selected(($filters['status'] ?? '') === $s)>{{ \App\Support\OrderStatus::label($s) }}</option>
-                @endforeach
-            </select>
-        </div>
-        <div class="col-md-5">
-            <input type="text" name="q" value="{{ $filters['q'] ?? '' }}" class="form-control"
-                placeholder="Cari kode, nama, atau telepon customer">
-        </div>
-        <div class="col-md-2 d-flex gap-2">
-            <button type="submit" class="btn btn-primary">Cari</button>
-            <a href="{{ route('admin.orders.index') }}" class="btn btn-outline-secondary">Reset</a>
-        </div>
-    </form>
+    <div class="hc-filter-card">
+        <form method="GET" action="{{ route('admin.orders.index') }}" class="row g-2 align-items-center">
+            <div class="col-md-3">
+                <select name="status" class="form-select">
+                    <option value="">Semua status</option>
+                    @foreach (array_keys(\App\Support\OrderStatus::TRANSITIONS) as $s)
+                        <option value="{{ $s }}" @selected(($filters['status'] ?? '') === $s)>{{ \App\Support\OrderStatus::label($s) }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-md-6">
+                <input type="text" name="q" value="{{ $filters['q'] ?? '' }}" class="form-control"
+                    placeholder="Cari kode, nama, atau telepon customer">
+            </div>
+            <div class="col-md-3 d-flex gap-2">
+                <button type="submit" class="btn btn-primary flex-grow-1">Cari</button>
+                <a href="{{ route('admin.orders.index') }}" class="btn btn-outline-secondary">Reset</a>
+            </div>
+        </form>
+    </div>
 
     <div class="card">
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
-                <thead class="table-light">
+                <thead>
                     <tr>
                         <th>Kode</th>
                         <th>Customer</th>
@@ -43,22 +50,28 @@
                     @forelse ($orders as $o)
                         <tr>
                             <td>
-                                <a href="{{ route('admin.orders.show', ['id' => $o->id]) }}">{{ $o->order_code }}</a>
+                                <a href="{{ route('admin.orders.show', ['id' => $o->id]) }}" class="hc-code-link">
+                                    {{ $o->order_code }}
+                                </a>
                             </td>
                             <td>
-                                {{ $o->customer_name }}<br>
-                                <span class="text-muted small">{{ $o->customer_phone }}</span>
+                                <div class="fw-semibold">{{ $o->customer_name }}</div>
+                                <div class="hc-mono small" style="color: var(--hc-muted);">{{ $o->customer_phone }}</div>
                             </td>
-                            <td>{{ $o->service->service_name }}</td>
-                            <td>{{ $o->scheduled_at->format('d/m/Y H:i') }}</td>
+                            <td class="fw-medium">{{ $o->service->service_name }}</td>
+                            <td class="hc-mono small">{{ $o->scheduled_at->format('d/m/Y H:i') }}</td>
                             <td>{{ $o->mitra?->user->full_name ?? '-' }}</td>
-                            <td class="text-end">Rp {{ number_format($o->total_price, 0, ',', '.') }}</td>
+                            <td class="text-end hc-mono fw-bold" style="color: var(--hc-forest);">
+                                Rp {{ number_format($o->total_price, 0, ',', '.') }}
+                            </td>
                             <td>@include('admin.partials.order-badge', ['status' => $o->order_status])</td>
-                            <td>{{ $o->created_at->format('d/m/Y H:i') }}</td>
+                            <td class="hc-mono small" style="color: var(--hc-muted);">{{ $o->created_at->format('d/m/Y H:i') }}</td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="8" class="text-center text-muted py-4">Tidak ada pesanan yang cocok.</td>
+                            <td colspan="8" class="text-center py-5" style="color: var(--hc-muted);">
+                                Tidak ada pesanan yang cocok.
+                            </td>
                         </tr>
                     @endforelse
                 </tbody>

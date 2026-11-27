@@ -3,20 +3,22 @@
 @section('title', 'Pesanan ' . $order->order_code)
 
 @section('content')
-    <div class="d-flex justify-content-between align-items-start mb-3">
+    <div class="hc-page-head">
         <div>
-            <a href="{{ route('admin.orders.index') }}" class="small">&larr; Daftar pesanan</a>
-            <h1 class="h4 mb-0 mt-1">
-                {{ $order->order_code }}
+            <a href="{{ route('admin.orders.index') }}" class="small fw-semibold text-decoration-none d-inline-block mb-1">
+                &larr; Daftar pesanan
+            </a>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <h1 class="hc-page-title hc-mono">{{ $order->order_code }}</h1>
                 @include('admin.partials.order-badge', ['status' => $order->order_status])
-            </h1>
+            </div>
         </div>
 
         @if ($order->order_status === \App\Support\OrderStatus::MITRA_COMPLETED)
             <form method="POST" action="{{ route('admin.orders.force-complete', ['id' => $order->id]) }}"
-                  onsubmit="return confirm('Tandai pesanan ini selesai tanpa menunggu konfirmasi customer?');">
+                onsubmit="return confirm('Tandai pesanan ini selesai tanpa menunggu konfirmasi customer?');">
                 @csrf
-                <button type="submit" class="btn btn-success">Paksa selesai</button>
+                <button type="submit" class="btn btn-success fw-bold">Paksa selesai</button>
             </form>
         @endif
     </div>
@@ -26,29 +28,31 @@
             <div class="card h-100">
                 <div class="card-header">Pesanan</div>
                 <div class="card-body">
-                    <dl class="row mb-0">
+                    <dl class="row hc-dl mb-0">
                         <dt class="col-sm-4">Jasa</dt>
-                        <dd class="col-sm-8">{{ $order->service->service_name }}</dd>
+                        <dd class="col-sm-8 fw-semibold">{{ $order->service->service_name }}</dd>
                         <dt class="col-sm-4">Ukuran</dt>
                         <dd class="col-sm-8">{{ $order->propertySize->size_name }}</dd>
                         <dt class="col-sm-4">Jadwal</dt>
-                        <dd class="col-sm-8">
+                        <dd class="col-sm-8 hc-mono">
                             {{ $order->scheduled_at->format('d/m/Y H:i') }}
-                            @if ($order->duration_minutes) ({{ $order->duration_minutes }} menit) @endif
+                            @if ($order->duration_minutes)
+                                <span style="color: var(--hc-muted);">({{ $order->duration_minutes }} menit)</span>
+                            @endif
                         </dd>
                         <dt class="col-sm-4">Dibuat</dt>
-                        <dd class="col-sm-8">{{ $order->created_at->format('d/m/Y H:i') }}</dd>
+                        <dd class="col-sm-8 hc-mono">{{ $order->created_at->format('d/m/Y H:i') }}</dd>
                         @if ($order->completed_at)
                             <dt class="col-sm-4">Selesai</dt>
-                            <dd class="col-sm-8">{{ $order->completed_at->format('d/m/Y H:i') }}</dd>
+                            <dd class="col-sm-8 hc-mono">{{ $order->completed_at->format('d/m/Y H:i') }}</dd>
                         @endif
                         @if ($order->cancelled_at)
                             <dt class="col-sm-4">Dibatalkan</dt>
                             <dd class="col-sm-8">
-                                {{ $order->cancelled_at->format('d/m/Y H:i') }}
+                                <span class="hc-mono">{{ $order->cancelled_at->format('d/m/Y H:i') }}</span>
                                 oleh {{ $order->cancelled_by ?? '-' }}
                                 @if ($order->cancel_reason)
-                                    <br><span class="text-muted">{{ $order->cancel_reason }}</span>
+                                    <br><span class="small" style="color: var(--hc-muted);">{{ $order->cancel_reason }}</span>
                                 @endif
                             </dd>
                         @endif
@@ -61,13 +65,19 @@
             <div class="card h-100">
                 <div class="card-header">Customer</div>
                 <div class="card-body">
-                    <dl class="row mb-0">
+                    <dl class="row hc-dl mb-0">
                         <dt class="col-sm-4">Nama</dt>
-                        <dd class="col-sm-8">{{ $order->customer_name }}</dd>
+                        <dd class="col-sm-8 fw-semibold">{{ $order->customer_name }}</dd>
                         <dt class="col-sm-4">Telepon</dt>
-                        <dd class="col-sm-8">{{ $order->customer_phone }}</dd>
+                        <dd class="col-sm-8 hc-mono">{{ $order->customer_phone }}</dd>
                         <dt class="col-sm-4">Akun</dt>
-                        <dd class="col-sm-8">{{ $order->customer_id ? 'Terdaftar (ID ' . $order->customer_id . ')' : 'Guest' }}</dd>
+                        <dd class="col-sm-8">
+                            @if ($order->customer_id)
+                                <span class="hc-badge hc-badge-success">Terdaftar (ID {{ $order->customer_id }})</span>
+                            @else
+                                <span class="hc-badge hc-badge-neutral">Guest</span>
+                            @endif
+                        </dd>
                         <dt class="col-sm-4">Alamat</dt>
                         <dd class="col-sm-8">{{ $order->service_address }}</dd>
                         @if ($order->address_notes)
@@ -88,21 +98,23 @@
         <div class="col-lg-6">
             <div class="card h-100">
                 <div class="card-header">Rincian harga</div>
-                <table class="table table-sm mb-0">
+                <table class="table align-middle mb-0">
                     <tbody>
                         <tr>
                             <td>{{ $order->service->service_name }} ({{ $order->propertySize->size_name }})</td>
-                            <td class="text-end">Rp {{ number_format($order->service_price, 0, ',', '.') }}</td>
+                            <td class="text-end hc-mono">Rp {{ number_format($order->service_price, 0, ',', '.') }}</td>
                         </tr>
                         @foreach ($order->addons as $a)
                             <tr>
                                 <td>{{ $a->addon_name }} &times; {{ $a->quantity }}</td>
-                                <td class="text-end">Rp {{ number_format($a->subtotal, 0, ',', '.') }}</td>
+                                <td class="text-end hc-mono">Rp {{ number_format($a->subtotal, 0, ',', '.') }}</td>
                             </tr>
                         @endforeach
-                        <tr class="fw-semibold">
-                            <td>Total</td>
-                            <td class="text-end">Rp {{ number_format($order->total_price, 0, ',', '.') }}</td>
+                        <tr style="background: var(--hc-mint-soft);">
+                            <td class="fw-bold" style="color: var(--hc-forest);">Total</td>
+                            <td class="text-end hc-mono fw-bold" style="color: var(--hc-forest);">
+                                Rp {{ number_format($order->total_price, 0, ',', '.') }}
+                            </td>
                         </tr>
                     </tbody>
                 </table>
@@ -114,14 +126,14 @@
                 <div class="card-header">Mitra</div>
                 <div class="card-body">
                     @if ($order->mitra)
-                        <dl class="row mb-0">
+                        <dl class="row hc-dl mb-0">
                             <dt class="col-sm-4">Nama</dt>
-                            <dd class="col-sm-8">{{ $order->mitra->user->full_name }}</dd>
+                            <dd class="col-sm-8 fw-semibold">{{ $order->mitra->user->full_name }}</dd>
                             <dt class="col-sm-4">Telepon</dt>
-                            <dd class="col-sm-8">{{ $order->mitra->user->phone }}</dd>
+                            <dd class="col-sm-8 hc-mono">{{ $order->mitra->user->phone }}</dd>
                         </dl>
                     @else
-                        <span class="text-muted">Belum ada mitra yang menerima.</span>
+                        <span class="small" style="color: var(--hc-muted);">Belum ada mitra yang menerima.</span>
                     @endif
                 </div>
             </div>
@@ -131,8 +143,8 @@
     <div class="card mb-3">
         <div class="card-header">Pembayaran</div>
         <div class="table-responsive">
-            <table class="table table-sm align-middle mb-0">
-                <thead class="table-light">
+            <table class="table align-middle mb-0">
+                <thead>
                     <tr>
                         <th>ID gateway</th>
                         <th>Metode</th>
@@ -147,18 +159,20 @@
                 <tbody>
                     @forelse ($order->payments->sortBy('id') as $p)
                         <tr>
-                            <td>{{ $p->gateway_order_id }}</td>
+                            <td class="hc-mono small fw-semibold">{{ $p->gateway_order_id }}</td>
                             <td>{{ $p->payment_method ?? '-' }}</td>
-                            <td class="text-end">Rp {{ number_format($p->amount, 0, ',', '.') }}</td>
+                            <td class="text-end hc-mono fw-semibold">Rp {{ number_format($p->amount, 0, ',', '.') }}</td>
                             <td>@include('admin.partials.payment-badge', ['status' => $p->payment_status])</td>
-                            <td>{{ $p->paid_at?->format('d/m/Y H:i') ?? '-' }}</td>
-                            <td>{{ $p->expired_at?->format('d/m/Y H:i') ?? '-' }}</td>
-                            <td class="text-end">{{ $p->refund_amount !== null ? 'Rp ' . number_format($p->refund_amount, 0, ',', '.') : '-' }}</td>
+                            <td class="hc-mono small">{{ $p->paid_at?->format('d/m/Y H:i') ?? '-' }}</td>
+                            <td class="hc-mono small" style="color: var(--hc-muted);">{{ $p->expired_at?->format('d/m/Y H:i') ?? '-' }}</td>
+                            <td class="text-end hc-mono">{{ $p->refund_amount !== null ? 'Rp ' . number_format($p->refund_amount, 0, ',', '.') : '-' }}</td>
                             <td class="text-end">@include('admin.partials.refund-buttons', ['payment' => $p])</td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="8" class="text-center text-muted py-3">Belum ada transaksi pembayaran.</td>
+                            <td colspan="8" class="text-center py-4" style="color: var(--hc-muted);">
+                                Belum ada transaksi pembayaran.
+                            </td>
                         </tr>
                     @endforelse
                 </tbody>
@@ -169,8 +183,8 @@
     <div class="card">
         <div class="card-header">Riwayat status</div>
         <div class="table-responsive">
-            <table class="table table-sm mb-0">
-                <thead class="table-light">
+            <table class="table align-middle mb-0">
+                <thead>
                     <tr>
                         <th>Waktu</th>
                         <th>Dari</th>
@@ -182,9 +196,9 @@
                 <tbody>
                     @foreach ($order->statusHistories->sortBy('id') as $h)
                         <tr>
-                            <td>{{ $h->created_at->format('d/m/Y H:i:s') }}</td>
+                            <td class="hc-mono small" style="color: var(--hc-muted);">{{ $h->created_at->format('d/m/Y H:i:s') }}</td>
                             <td>{{ $h->old_status ? \App\Support\OrderStatus::label($h->old_status) : '-' }}</td>
-                            <td>{{ \App\Support\OrderStatus::label($h->new_status) }}</td>
+                            <td class="fw-semibold" style="color: var(--hc-forest);">{{ \App\Support\OrderStatus::label($h->new_status) }}</td>
                             <td>{{ $h->changedBy?->full_name ?? 'Sistem / guest' }}</td>
                             <td>{{ $h->note ?? '-' }}</td>
                         </tr>

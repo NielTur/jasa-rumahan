@@ -1,6 +1,6 @@
 @php
     $warnaOrder = [
-        'pending' => 'secondary',
+        'pending' => 'neutral',
         'searching_mitra' => 'info',
         'waiting_payment' => 'warning',
         'confirmed' => 'primary',
@@ -12,5 +12,4 @@
         'cancelled' => 'danger',
     ];
 @endphp
-<span
-    class="badge text-bg-{{ $warnaOrder[$status] ?? 'secondary' }}">{{ \App\Support\OrderStatus::label($status) }}</span>
+<span class="hc-badge hc-badge-{{ $warnaOrder[$status] ?? 'neutral' }}">{{ \App\Support\OrderStatus::label($status) }}</span>

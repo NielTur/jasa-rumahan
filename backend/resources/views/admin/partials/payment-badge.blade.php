@@ -1,12 +1,12 @@
 @php
     $warnaBayar = [
-        'pending' => 'secondary',
+        'pending' => 'neutral',
         'paid' => 'success',
         'failed' => 'danger',
-        'expired' => 'secondary',
+        'expired' => 'neutral',
         'refund_pending' => 'warning',
         'refunded' => 'info',
         'refund_failed' => 'danger',
     ];
 @endphp
-<span class="badge text-bg-{{ $warnaBayar[$status] ?? 'secondary' }}">{{ \App\Support\PaymentStatus::label($status) }}</span>
+<span class="hc-badge hc-badge-{{ $warnaBayar[$status] ?? 'neutral' }}">{{ \App\Support\PaymentStatus::label($status) }}</span>

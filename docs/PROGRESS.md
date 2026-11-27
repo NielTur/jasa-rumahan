@@ -7,10 +7,10 @@
 
 | Item | Isi |
 |---|---|
-| Fase aktif | Alur Penuh Customer–Mitra (D-25) + Revisi Dosen (CR-17..CR-19) + Revisi Kelompok & UI/UX AI Studio (CR-20..CR-27) |
+| Fase aktif | Alur Penuh Customer–Mitra (D-25) + Revisi Dosen (CR-17..CR-19) + Revisi Kelompok & UI/UX Terpadu 3 Role (CR-20..CR-28) |
 | Terakhir diperbarui | 27 Nov 2026 |
 | Branch kerja | `feat/flutter-unified` |
-| Selesai di sesi ini | Redesign UI/UX Customer App (`OrderDetailPage`, `AccountPage`) & Mitra App (`DashboardPage`, `ProfilePage`, `MainNavigationPage`, `OrdersPage`) sesuai 9 mockup AI Studio Eco Green & Warm Neutral (CR-27), dengan seluruh data dari API Laravel nyata serta menjaga Chat in-app (CR-17) dan Laporan Foto (CR-18). `dart analyze` bersih (`No issues found!`), widget test Customer (`3/3`) & Mitra (`1/1`) lulus |
+| Selesai di sesi ini | Penyelarasan UI/UX CustAPP & MitraAPP sesuai mockup AI Studio (CR-27), verifikasi koneksi Midtrans Sandbox Snap & Core API (`config:cache`), serta redesign Admin Panel Web (`admin-theme.css` + seluruh template Blade Admin) dengan palet 60-30-10 Eco Green & Warm Neutral + `Plus Jakarta Sans` & `JetBrains Mono` (CR-28). PHPUnit Admin: **31 passed (417 assertions)** |
 | Cara menjalankan | Jalankan `powershell -ExecutionPolicy Bypass -File scripts/start-demo.ps1` dari root repo `jasa-rumahan-flutter` |
 
 ## Versi terpasang (isi dari output perintah, jangan menebak)
@@ -24,6 +24,17 @@
 | Dio, shared_preferences, intl, webview_flutter (`pubspec.lock`) | terpasang di `packages/core` & masing-masing app |
 
 ## Log sesi (terbaru di atas)
+
+### 2026-11-27 · Redesign Admin Panel Web (CR-28) & Verifikasi Midtrans Sandbox
+
+- AI: Antigravity · Fase: Penyelarasan UI/UX Terpadu (3 Role)
+- Selesai:
+  - Midtrans Sandbox: memverifikasi izin `Snap Checkout (Write)` + `Core API (Write)` pada Server Key Sandbox baru di `backend/.env` lokal serta mengaktifkan `php artisan config:cache` (mengatasi race condition `.env` di Apache multi-thread Windows). Pemilik proyek mengonfirmasi pembayaran Midtrans Sandbox berhasil end-to-end.
+  - Admin Panel Web (`CR-28`): membuat `backend/public/css/admin-theme.css` serta memperbarui `layouts/admin.blade.php`, `admin/auth/login.blade.php`, `admin/dashboard.blade.php`, `admin/orders/*`, `admin/payments/index.blade.php`, `admin/mitra/index.blade.php`, `admin/users/index.blade.php`, `admin/master/*`, dan `admin/partials/*` memakai palet 60-30-10 Eco Green & Warm Neutral (`#1B4332`, `#2D6A4F`, `#52B788`, `#D8F3DC`, `#FAF8F5`, `#F2EDE4`) + `Plus Jakarta Sans` & `JetBrains Mono` tabular figures.
+  - Verifikasi: `php artisan test tests/Feature/Admin` -> **31 passed (417 assertions)**.
+- Keputusan baru: CR-28 disetujui dan dicatat di `docs/DECISIONS.md`.
+- Bug diketahui: (kosong).
+- Berikutnya: 1) Cek visual Admin Panel Web di `http://127.0.0.1:8000/admin` (refresh `Ctrl+F5`). 2) Ambil tangkapan layar ketiga aplikasi (Customer, Mitra, Admin) untuk presentasi & Manual Book.
 
 ### 2026-11-27 · Redesign UI/UX CustAPP & MitraAPP sesuai Mockup AI Studio (CR-27)
 
