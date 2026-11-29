@@ -211,11 +211,3 @@ dart analyze packages/core apps/customer_app apps/mitra_app
 cd apps/customer_app; flutter test
 cd ../mitra_app; flutter test
 ```
-
----
-
-## Tim & Pengampu
-
-- **Mata Kuliah:** Mobile Programming II (0696) — Sistem Informasi, Universitas BSI
-- **Dosen Pengampu:** Ade Hendini, M.Kom.
-- **Repository:** https://github.com/NielTur/jasa-rumahan
