@@ -1,6 +1,7 @@
 class OrderQuote {
   final int serviceId;
   final String serviceName;
+  final List<QuoteServiceLine> services;
   final int propertySizeId;
   final String sizeName;
   final int durationMinutes;
@@ -10,6 +11,7 @@ class OrderQuote {
   const OrderQuote({
     required this.serviceId,
     required this.serviceName,
+    this.services = const [],
     required this.propertySizeId,
     required this.sizeName,
     required this.durationMinutes,
@@ -19,10 +21,17 @@ class OrderQuote {
 
   factory OrderQuote.fromJson(Map<String, dynamic> json) {
     final addonList = json['addons'] as List<dynamic>? ?? [];
+    final serviceList = json['services'] as List<dynamic>? ?? [];
 
     return OrderQuote(
       serviceId: json['service_id'] as int,
       serviceName: json['service_name'] as String,
+      services: serviceList
+          .whereType<Map>()
+          .map(
+            (item) => QuoteServiceLine.fromJson(Map<String, dynamic>.from(item)),
+          )
+          .toList(),
       propertySizeId: json['property_size_id'] as int,
       sizeName: json['size_name'] as String,
       durationMinutes: json['duration_minutes'] as int,
@@ -35,6 +44,29 @@ class OrderQuote {
       pricing: QuotePricing.fromJson(
         Map<String, dynamic>.from(json['pricing'] as Map),
       ),
+    );
+  }
+}
+
+class QuoteServiceLine {
+  final int serviceId;
+  final String serviceName;
+  final int price;
+  final int durationMinutes;
+
+  const QuoteServiceLine({
+    required this.serviceId,
+    required this.serviceName,
+    required this.price,
+    this.durationMinutes = 120,
+  });
+
+  factory QuoteServiceLine.fromJson(Map<String, dynamic> json) {
+    return QuoteServiceLine(
+      serviceId: json['service_id'] as int,
+      serviceName: json['service_name'] as String,
+      price: json['price'] as int,
+      durationMinutes: json['duration_minutes'] as int? ?? 120,
     );
   }
 }

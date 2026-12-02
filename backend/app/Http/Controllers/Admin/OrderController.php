@@ -4,12 +4,15 @@ namespace App\Http\Controllers\Admin;
 
 use App\Exceptions\ApiException;
 use App\Http\Controllers\Controller;
+use App\Models\Order;
 use App\Services\AdminOrderService;
 use App\Support\OrderStatus;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class OrderController extends Controller
 {
@@ -36,6 +39,22 @@ class OrderController extends Controller
     public function show(int $id): View
     {
         return view('admin.orders.show', ['order' => $this->orders->find($id)]);
+    }
+
+    // Sajikan foto bukti pekerjaan mitra secara aman lewat route admin tanpa tergantung symlink storage.
+    public function reportPhoto(int $id): StreamedResponse
+    {
+        $order = Order::findOrFail($id);
+
+        if (!$order->completion_photo_path || !Storage::disk('public')->exists($order->completion_photo_path)) {
+            abort(404);
+        }
+
+        return Storage::disk('public')->response(
+            $order->completion_photo_path,
+            null,
+            ['Cache-Control' => 'private, max-age=3600']
+        );
     }
 
     public function forceComplete(Request $request, int $id): RedirectResponse

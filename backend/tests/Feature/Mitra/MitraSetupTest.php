@@ -4,6 +4,8 @@ namespace Tests\Feature\Mitra;
 
 use Database\Seeders\MasterDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 // Tes P3a: profil, pilih jasa, jadwal mitra.
@@ -15,19 +17,25 @@ class MitraSetupTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        Storage::fake('public');
         $this->seed(MasterDataSeeder::class); // katalog jasa
     }
 
     // Daftar mitra baru, kembalikan [token, mitra_id]
     private function registerMitra(string $phone = '081300000001'): array
     {
-        $res = $this->postJson('/api/auth/register/mitra', [
+        $png = base64_decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+        );
+
+        $res = $this->post('/api/auth/register/mitra', [
             'full_name' => 'Mitra Tes',
             'phone' => $phone,
             'password' => 'rahasia123',
             'password_confirmation' => 'rahasia123',
             'service_area' => 'Bekasi Timur',
-        ])->assertStatus(201);
+            'profile_photo' => UploadedFile::fake()->createWithContent('wajah.png', $png),
+        ], ['Accept' => 'application/json'])->assertStatus(201);
 
         return [$res->json('data.token'), $res->json('data.mitra_id')];
     }

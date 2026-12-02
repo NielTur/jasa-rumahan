@@ -26,7 +26,10 @@ class AdminAuthTest extends TestCase
 
     public function test_halaman_login_tampil_dan_tamu_dialihkan_ke_login(): void
     {
-        $this->get('/admin/login')->assertOk()->assertSee('Masuk Admin');
+        $this->get('/admin/login')
+            ->assertOk()
+            ->assertSee('Masuk Admin')
+            ->assertDontSee('fonts.googleapis.com');
 
         $this->get('/admin/dashboard')->assertRedirect(route('admin.login'));
         $this->get('/admin')->assertRedirect('/admin/dashboard');

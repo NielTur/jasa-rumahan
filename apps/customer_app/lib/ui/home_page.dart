@@ -3,7 +3,7 @@ import 'package:core/core.dart';
 
 import '../service/catalog_service.dart';
 import '../theme/app_colors.dart';
-import 'service_detail_page.dart';
+import 'booking_page.dart';
 import 'widgets/catalog_widgets.dart';
 
 class HomePage extends StatefulWidget {
@@ -21,7 +21,6 @@ class _HomePageState extends State<HomePage> {
 
   List<ServiceCategory> _categories = [];
   List<ServiceItem> _services = [];
-  int? _selectedCategoryId;
   bool _isLoading = true;
   String? _errorMessage;
 
@@ -47,7 +46,6 @@ class _HomePageState extends State<HomePage> {
       setState(() {
         _categories = categories;
         _services = services;
-        _selectedCategoryId = null;
         _isLoading = false;
       });
     } on ApiException catch (error) {
@@ -65,17 +63,8 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  List<ServiceCategory> get _visibleCategories {
-    if (_selectedCategoryId == null) return _categories;
-    return _categories.where((c) => c.id == _selectedCategoryId).toList();
-  }
-
   List<ServiceItem> _servicesForCategory(int categoryId) {
     return _services.where((item) => item.categoryId == categoryId).toList();
-  }
-
-  void _selectCategory(int? id) {
-    setState(() => _selectedCategoryId = id);
   }
 
   Future<void> _openPromoService(ServiceItem service) async {
@@ -87,15 +76,17 @@ class _HomePageState extends State<HomePage> {
     final result = await Navigator.push<OrderResult>(
       context,
       MaterialPageRoute(
-        builder: (_) => ServiceDetailPage(
-          service: service,
+        builder: (_) => BookingPage(
+          initialService: service,
           categoryName: category?.categoryName,
+          categoryImageUrl: category?.imageUrl,
           categoryServices: siblings.isNotEmpty ? siblings : [service],
           catalogService: _catalogService,
         ),
       ),
     );
 
+    if (!mounted) return;
     if (result != null) {
       widget.onOrderCreated?.call(result);
     }
@@ -154,71 +145,18 @@ class _HomePageState extends State<HomePage> {
             const SizedBox(height: 22),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Pilih layanan',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  if (_selectedCategoryId != null)
-                    TextButton(
-                      onPressed: () => _selectCategory(null),
-                      child: const Text('Semua'),
-                    ),
-                ],
+              child: Text(
+                'Pilih layanan',
+                style: Theme.of(context).textTheme.titleMedium,
               ),
             ),
-            const SizedBox(height: 8),
-            _buildCategoriesFilter(),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: _buildCatalogList(),
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildCategoriesFilter() {
-    if (_isLoading && _categories.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(horizontal: 20),
-        child: SizedBox(
-          height: 38,
-          child: Center(child: LinearProgressIndicator()),
-        ),
-      );
-    }
-
-    if (_categories.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          FilterChip(
-            label: const Text('Semua'),
-            selected: _selectedCategoryId == null,
-            onSelected: (_) => _selectCategory(null),
-          ),
-          const SizedBox(width: 8),
-          ..._categories.map(
-            (category) => Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: FilterChip(
-                label: Text(category.categoryName),
-                selected: _selectedCategoryId == category.id,
-                onSelected: (_) => _selectCategory(category.id),
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -241,14 +179,14 @@ class _HomePageState extends State<HomePage> {
     }
 
     if (_categories.isNotEmpty) {
-      final nonEmptyCategories = _visibleCategories
+      final nonEmptyCategories = _categories
           .where((cat) => _servicesForCategory(cat.id).isNotEmpty)
           .toList();
 
       if (nonEmptyCategories.isEmpty) {
         return const CatalogMessage(
           icon: Icons.search_off_outlined,
-          message: 'Belum ada layanan pada kategori ini.',
+          message: 'Belum ada layanan tersedia.',
         );
       }
 
@@ -283,6 +221,7 @@ class _HomePageState extends State<HomePage> {
               padding: const EdgeInsets.only(bottom: 12),
               child: ServiceTile(
                 service: service,
+                catalogService: _catalogService,
                 onOrderCreated: widget.onOrderCreated,
               ),
             ),

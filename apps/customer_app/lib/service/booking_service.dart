@@ -74,9 +74,10 @@ class BookingService {
     }
   }
 
-  // Meminta server menghitung rincian harga pesanan.
+  // Meminta server menghitung rincian harga pesanan (mendukung 1..3 jasa, CR-34).
   Future<OrderQuote> getQuote({
     required int serviceId,
+    List<int>? serviceIds,
     required int propertySizeId,
     Map<int, int> addonQuantities = const {},
   }) async {
@@ -87,10 +88,16 @@ class BookingService {
         )
         .toList();
 
+    final normalizedServiceIds =
+        (serviceIds != null && serviceIds.isNotEmpty)
+            ? serviceIds
+            : <int>[serviceId];
+
     final response = await _apiClient.post(
       '/orders/quote',
       data: {
-        'service_id': serviceId,
+        'service_id': normalizedServiceIds.first,
+        'service_ids': normalizedServiceIds,
         'property_size_id': propertySizeId,
         'addons': addons,
       },
@@ -117,9 +124,10 @@ class BookingService {
     }
   }
 
-  // Membuat pesanan baru.
+  // Membuat pesanan baru (mendukung 1..3 jasa, CR-34).
   Future<OrderResult> createOrder({
     required int serviceId,
+    List<int>? serviceIds,
     required int propertySizeId,
     Map<int, int> addonQuantities = const {},
     required DateTime scheduledAt,
@@ -137,12 +145,18 @@ class BookingService {
         )
         .toList();
 
+    final normalizedServiceIds =
+        (serviceIds != null && serviceIds.isNotEmpty)
+            ? serviceIds
+            : <int>[serviceId];
+
     final scheduledTime = _formatWib(scheduledAt);
 
     final response = await _apiClient.post(
       '/orders',
       data: {
-        'service_id': serviceId,
+        'service_id': normalizedServiceIds.first,
+        'service_ids': normalizedServiceIds,
         'property_size_id': propertySizeId,
         'addons': addons,
         'scheduled_at': scheduledTime,

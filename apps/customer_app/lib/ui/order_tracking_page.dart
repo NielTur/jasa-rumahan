@@ -1,20 +1,34 @@
 import 'dart:async';
+
+import 'package:core/core.dart';
 import 'package:flutter/material.dart';
+
+import '../service/customer_order_action_service.dart';
 import '../service/order_history_service.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 import 'order_tracking_sections.dart';
+import 'widgets/mitra_rating_widgets.dart';
 
 class OrderTrackingPage extends StatefulWidget {
   final String orderCode;
+  final OrderHistoryService? orderService;
+  final CustomerOrderActionService? actionService;
 
-  const OrderTrackingPage({super.key, required this.orderCode});
+  const OrderTrackingPage({
+    super.key,
+    required this.orderCode,
+    this.orderService,
+    this.actionService,
+  });
 
   @override
   State<OrderTrackingPage> createState() => _OrderTrackingPageState();
 }
 
 class _OrderTrackingPageState extends State<OrderTrackingPage> {
-  final _service = OrderHistoryService();
+  late final OrderHistoryService _service;
+  late final CustomerOrderActionService _actionService;
   Map<String, dynamic>? _order;
   List<Map<String, dynamic>> _history = [];
   Timer? _timer;
@@ -25,6 +39,8 @@ class _OrderTrackingPageState extends State<OrderTrackingPage> {
   @override
   void initState() {
     super.initState();
+    _service = widget.orderService ?? OrderHistoryService();
+    _actionService = widget.actionService ?? CustomerOrderActionService();
     _refreshTracking(showLoading: true);
     _timer = Timer.periodic(
       const Duration(seconds: 10),
@@ -68,7 +84,7 @@ class _OrderTrackingPageState extends State<OrderTrackingPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = e is ApiException ? e.message : e.toString();
         _loading = false;
       });
     } finally {
@@ -84,6 +100,12 @@ class _OrderTrackingPageState extends State<OrderTrackingPage> {
 
   @override
   Widget build(BuildContext context) {
+    final order = _order;
+    final status = order?['order_status']?.toString() ?? '-';
+    final mitra = order?['mitra'] is Map
+        ? Map<String, dynamic>.from(order!['mitra'] as Map)
+        : <String, dynamic>{};
+
     return Scaffold(
       backgroundColor: AppColors.canvasCream,
       appBar: AppBar(
@@ -100,7 +122,7 @@ class _OrderTrackingPageState extends State<OrderTrackingPage> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : _order == null
+          : order == null
           ? _buildError()
           : RefreshIndicator(
               onRefresh: () => _refreshTracking(),
@@ -109,17 +131,32 @@ class _OrderTrackingPageState extends State<OrderTrackingPage> {
                 children: [
                   TrackingCurrentStatus(
                     orderCode: widget.orderCode,
-                    status: _order!['order_status']?.toString() ?? '-',
+                    status: status,
                   ),
                   const SizedBox(height: 16),
-                  TrackingProgress(
-                    status: _order!['order_status']?.toString() ?? '-',
-                  ),
-                  const SizedBox(height: 20),
+                  TrackingProgress(status: status),
+                  if (mitra.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    _buildTrackingMitraCard(mitra),
+                  ],
+                  if (status == 'completed' && mitra.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    MitraRatingSection(
+                      orderCode: widget.orderCode,
+                      order: order,
+                      actionService: _actionService,
+                      guestPhone: order['customer_phone']?.toString(),
+                      margin: EdgeInsets.zero,
+                      onOrderUpdated: (updated) {
+                        setState(() => _order = updated);
+                      },
+                    ),
+                  ],
+                  const SizedBox(height: 16),
                   TrackingHistory(items: _history),
                   if (_error != null) ...[
                     const SizedBox(height: 12),
-                    Text(
+                    const Text(
                       'Pembaruan gagal. Data mungkin belum terbaru.',
                       style: TextStyle(color: AppColors.coralDanger),
                     ),
@@ -137,6 +174,62 @@ class _OrderTrackingPageState extends State<OrderTrackingPage> {
                 ],
               ),
             ),
+    );
+  }
+
+  Widget _buildTrackingMitraCard(Map<String, dynamic> mitra) {
+    final rawName = mitra['full_name']?.toString().trim() ?? '';
+    final mitraName = rawName.isEmpty ? 'Mitra HomeCare' : rawName;
+    final phone = mitra['phone']?.toString().trim() ?? '';
+    final photoUrl = mitra['photo_url']?.toString();
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            MitraAvatar(name: mitraName, photoUrl: photoUrl, size: 48),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'MITRA BERTUGAS',
+                    style: AppTheme.mono(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.mutedStone,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    mitraName,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  if (phone.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      phone,
+                      style: AppTheme.mono(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.mutedStone,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 6),
+                  MitraRatingBadge(
+                    averageRating: mitra['average_rating'],
+                    totalReviews: mitra['total_reviews'],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

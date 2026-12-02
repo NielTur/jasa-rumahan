@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Order extends Model
 {
@@ -66,6 +67,46 @@ class Order extends Model
         return $this->belongsTo(Service::class, 'service_id');
     }
 
+    public function orderServices(): HasMany
+    {
+        return $this->hasMany(OrderServiceLine::class, 'order_id')->orderBy('id');
+    }
+
+    /**
+     * Daftar ID seluruh layanan pada pesanan ini (1..3 jasa; fallback ke service_id untuk order lama).
+     *
+     * @return array<int>
+     */
+    public function serviceIds(): array
+    {
+        $this->loadMissing('orderServices');
+
+        if ($this->orderServices->isNotEmpty()) {
+            return $this->orderServices
+                ->pluck('service_id')
+                ->map(fn($id) => (int) $id)
+                ->unique()
+                ->values()
+                ->all();
+        }
+
+        return [(int) $this->service_id];
+    }
+
+    /**
+     * Nama layanan gabungan untuk ditampilkan ringkas di daftar pesanan, tawaran, & admin.
+     */
+    public function displayServiceName(): string
+    {
+        $this->loadMissing(['orderServices', 'service']);
+
+        if ($this->orderServices->isNotEmpty()) {
+            return $this->orderServices->pluck('service_name')->implode(', ');
+        }
+
+        return (string) ($this->service?->service_name ?? '-');
+    }
+
     public function propertySize(): BelongsTo
     {
         return $this->belongsTo(PropertySize::class, 'property_size_id');
@@ -94,5 +135,10 @@ class Order extends Model
     public function messages(): HasMany
     {
         return $this->hasMany(OrderMessage::class, 'order_id');
+    }
+
+    public function rating(): HasOne
+    {
+        return $this->hasOne(Rating::class, 'order_id');
     }
 }

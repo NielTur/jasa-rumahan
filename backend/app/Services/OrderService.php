@@ -6,6 +6,7 @@ use App\Exceptions\ApiException;
 use App\Models\CustomerAddress;
 use App\Models\Order;
 use App\Models\OrderAddon;
+use App\Models\OrderServiceLine;
 use App\Models\Service;
 use App\Models\User;
 use App\Support\OrderStatus;
@@ -29,21 +30,28 @@ class OrderService
             throw new ApiException('Hanya customer atau guest yang bisa membuat pesanan.', 403);
         }
 
-        // 1. Harga: dihitung ulang dari database, total dari Flutter tidak dipakai
+        // 1. Harga: dihitung ulang dari database, total dari Flutter tidak dipakai (mendukung 1..3 jasa, CR-34)
+        $requestedServiceIds = is_array($data['service_ids'] ?? null) && !empty($data['service_ids'])
+            ? array_values(array_unique(array_map('intval', $data['service_ids'])))
+            : [(int) $data['service_id']];
+
         $quote = $this->pricing->quote(
-            (int) $data['service_id'],
+            $requestedServiceIds[0],
             (int) $data['property_size_id'],
-            $data['addons'] ?? []
+            $data['addons'] ?? [],
+            $requestedServiceIds
         );
-        $service = Service::bookable()->findOrFail($data['service_id']);
+        $service = Service::bookable()->findOrFail($quote['service_id']);
+        $selectedServiceIds = array_column($quote['services'], 'service_id');
 
         // 2. Jadwal (CR-23): fleksibel dalam jam operasional 08:00-20:00 WIB, cukup jauh dari sekarang, dan ada mitra eligible
         $scheduledAt = Carbon::parse($data['scheduled_at'])->setTimezone(config('app.timezone'));
         $duration = (int) ($quote['duration_minutes'] ?? 120);
         $slot = $this->scheduling->findSlot($scheduledAt, $duration);
         if (!$slot) {
+            $maxStart = Carbon::today(config('app.timezone'))->setTime(20, 0)->subMinutes(max($duration, 30))->format('H:i');
             throw new ApiException(
-                'Jam kedatangan harus antara pukul 08:00 hingga 18:00 WIB (pengerjaan selesai maksimal pukul 20:00 WIB).',
+                "Jam kedatangan harus antara pukul 08:00 hingga {$maxStart} WIB (pengerjaan selesai maksimal pukul 20:00 WIB).",
                 422
             );
         }
@@ -52,8 +60,11 @@ class OrderService
         if (!$this->scheduling->isFarEnough($start)) {
             throw new ApiException('Slot ini terlalu dekat dengan waktu sekarang. Pilih slot berikutnya.', 422);
         }
-        if ($this->scheduling->eligibleMitraIds($service, $start, $end)->isEmpty()) {
-            throw new ApiException('Slot waktu ini sudah tidak tersedia. Pilih slot lain.', 409);
+        if ($this->scheduling->eligibleMitraIds($selectedServiceIds, $start, $end, $duration)->isEmpty()) {
+            $msg = count($selectedServiceIds) > 1
+                ? 'Belum ada mitra yang menyediakan kombinasi layanan tersebut pada jadwal ini. Coba jadwal lain atau kurangi pilihan jasa.'
+                : 'Slot waktu ini sudah tidak tersedia. Pilih slot lain.';
+            throw new ApiException($msg, 409);
         }
 
         // 3. Alamat tersimpan (opsional, hanya milik user yang login)
@@ -104,6 +115,17 @@ class OrderService
                     'total_price' => $quote['pricing']['total_price'],
                     'order_status' => OrderStatus::PENDING,
                 ]);
+
+                // Snapshot layanan terpilih (1..3 jasa, CR-34)
+                foreach ($quote['services'] as $svcLine) {
+                    OrderServiceLine::create([
+                        'order_id' => $order->id,
+                        'service_id' => $svcLine['service_id'],
+                        'service_name' => $svcLine['service_name'],
+                        'service_price' => $svcLine['price'],
+                        'duration_minutes' => $svcLine['duration_minutes'],
+                    ]);
+                }
 
                 // Snapshot add-on: nama dan harga disalin, bukan referensi
                 foreach ($quote['addons'] as $line) {

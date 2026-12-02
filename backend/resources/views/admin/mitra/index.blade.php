@@ -12,7 +12,7 @@
     <div class="hc-page-head">
         <div>
             <h1 class="hc-page-title">Mitra</h1>
-            <p class="hc-page-subtitle">Kelola persetujuan verifikasi mitra, wilayah layanan, dan ketersediaan aktif.</p>
+            <p class="hc-page-subtitle">Kelola persetujuan verifikasi mitra, foto profil, rating ulasan, wilayah layanan, dan ketersediaan aktif.</p>
         </div>
     </div>
 
@@ -46,6 +46,7 @@
                         <th>Nama</th>
                         <th>Telepon</th>
                         <th>Wilayah</th>
+                        <th>Rating</th>
                         <th class="text-center">Jasa aktif</th>
                         <th class="text-center">Pesanan</th>
                         <th>Tersedia</th>
@@ -56,11 +57,41 @@
                 </thead>
                 <tbody>
                     @forelse ($mitras as $m)
+                        @php
+                            $namaParts = preg_split('/\s+/', trim($m->user->full_name ?? 'M'));
+                            $inisial = strtoupper(substr($namaParts[0] ?? 'M', 0, 1) . (isset($namaParts[1]) ? substr($namaParts[1], 0, 1) : ''));
+                            $photoUrl = $m->photoUrl();
+                            $totalReviews = (int) ($m->total_reviews ?? 0);
+                            $avgRating = $totalReviews > 0 && $m->average_rating !== null
+                                ? number_format((float) $m->average_rating, 1)
+                                : null;
+                        @endphp
                         <tr>
                             <td class="hc-mono small" style="color: var(--hc-muted);">{{ $m->id }}</td>
-                            <td class="fw-semibold">{{ $m->user->full_name }}</td>
+                            <td>
+                                <div class="d-flex align-items-center gap-2">
+                                    @if ($photoUrl)
+                                        <img src="{{ $photoUrl }}" alt="Foto {{ $m->user->full_name }}"
+                                            class="hc-mitra-avatar" loading="lazy">
+                                    @else
+                                        <span class="hc-mitra-avatar-fallback" aria-hidden="true">{{ $inisial }}</span>
+                                    @endif
+                                    <span class="fw-semibold">{{ $m->user->full_name }}</span>
+                                </div>
+                            </td>
                             <td class="hc-mono small">{{ $m->user->phone }}</td>
                             <td>{{ $m->service_area ?? '-' }}</td>
+                            <td class="text-nowrap">
+                                @if ($avgRating !== null)
+                                    <span class="hc-rating-pill hc-mono">
+                                        <span class="hc-rating-star" aria-hidden="true">&#9733;</span>
+                                        <span>{{ $avgRating }}</span>
+                                        <span class="hc-rating-count">({{ $totalReviews }})</span>
+                                    </span>
+                                @else
+                                    <span class="hc-mono small" style="color: var(--hc-muted);">-</span>
+                                @endif
+                            </td>
                             <td class="text-center hc-mono fw-semibold">{{ $m->active_services_count }}</td>
                             <td class="text-center hc-mono fw-semibold">{{ $m->orders_count }}</td>
                             <td>
@@ -104,7 +135,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="10" class="text-center py-5" style="color: var(--hc-muted);">
+                            <td colspan="11" class="text-center py-5" style="color: var(--hc-muted);">
                                 Tidak ada mitra yang cocok.
                             </td>
                         </tr>

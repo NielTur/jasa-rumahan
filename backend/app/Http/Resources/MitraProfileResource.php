@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Services\RatingService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -11,6 +12,7 @@ class MitraProfileResource extends JsonResource
     public function toArray(Request $request): array
     {
         $this->resource->loadMissing('user');
+        $rating = app(RatingService::class)->summaryForMitra($this->id);
 
         return [
             'user_id' => $this->user_id,
@@ -19,6 +21,9 @@ class MitraProfileResource extends JsonResource
             'phone' => $this->user->phone,
             'bio' => $this->bio,
             'service_area' => $this->service_area,
+            'photo_url' => $this->resource->photoUrl($request),
+            'average_rating' => $rating['average_rating'],
+            'total_reviews' => $rating['total_reviews'],
             'verification_status' => $this->verification_status,
             'is_available' => (bool) $this->is_available,
         ];

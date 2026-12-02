@@ -1,10 +1,39 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import 'app_colors.dart';
 
 class AppTheme {
   AppTheme._();
+
+  // Font utama dan fallback offline-safe (tidak melakukan HTTP fetch ke fonts.gstatic.com).
+  static const String _sansFontFamily = 'Plus Jakarta Sans';
+  static const List<String> _sansFontFallback = [
+    'Segoe UI',
+    'Roboto',
+    'sans-serif',
+  ];
+  static const String _monoFontFamily = 'JetBrains Mono';
+  static const List<String> _monoFontFallback = [
+    'Consolas',
+    'Roboto Mono',
+    'monospace',
+  ];
+
+  static TextStyle _sans({
+    double? fontSize,
+    FontWeight? fontWeight,
+    double? height,
+    Color? color,
+  }) {
+    return TextStyle(
+      fontFamily: _sansFontFamily,
+      fontFamilyFallback: _sansFontFallback,
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      height: height,
+      color: color,
+    );
+  }
 
   /// Gaya angka & kode pesanan sejajar vertikal (Tabular Figures / JetBrains Mono).
   static TextStyle mono({
@@ -13,7 +42,9 @@ class AppTheme {
     Color color = AppColors.charcoalSlate,
     double? height,
   }) {
-    return GoogleFonts.jetBrainsMono(
+    return TextStyle(
+      fontFamily: _monoFontFamily,
+      fontFamilyFallback: _monoFontFallback,
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
@@ -41,52 +72,57 @@ class AppTheme {
       useMaterial3: true,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: AppColors.canvasCream,
-      fontFamily: GoogleFonts.plusJakartaSans().fontFamily,
+      fontFamily: _sansFontFamily,
+      fontFamilyFallback: _sansFontFallback,
     );
 
     // Skala hirarki teks mobile sesuai spesifikasi AI Studio:
     // Hero Headline 22sp Bold 700, Section Title 16sp SemiBold 600,
     // Card Title/Button 14sp SemiBold 600, Body Regular 13sp Regular 400,
     // Metadata/Caption 11sp Medium 500.
-    final textTheme = GoogleFonts.plusJakartaSansTextTheme(baseTheme.textTheme)
+    final textTheme = baseTheme.textTheme
+        .apply(
+          fontFamily: _sansFontFamily,
+          fontFamilyFallback: _sansFontFallback,
+        )
         .copyWith(
-          headlineMedium: GoogleFonts.plusJakartaSans(
+          headlineMedium: _sans(
             fontSize: 22,
             fontWeight: FontWeight.w700,
             height: 1.25,
             color: AppColors.charcoalSlate,
           ),
-          headlineSmall: GoogleFonts.plusJakartaSans(
+          headlineSmall: _sans(
             fontSize: 20,
             fontWeight: FontWeight.w700,
             height: 1.25,
             color: AppColors.charcoalSlate,
           ),
-          titleLarge: GoogleFonts.plusJakartaSans(
+          titleLarge: _sans(
             fontSize: 18,
             fontWeight: FontWeight.w700,
             height: 1.3,
             color: AppColors.charcoalSlate,
           ),
-          titleMedium: GoogleFonts.plusJakartaSans(
+          titleMedium: _sans(
             fontSize: 16,
             fontWeight: FontWeight.w600,
             height: 1.35,
             color: AppColors.charcoalSlate,
           ),
-          labelLarge: GoogleFonts.plusJakartaSans(
+          labelLarge: _sans(
             fontSize: 14,
             fontWeight: FontWeight.w600,
             height: 1.3,
             color: AppColors.charcoalSlate,
           ),
-          bodyMedium: GoogleFonts.plusJakartaSans(
+          bodyMedium: _sans(
             fontSize: 13,
             fontWeight: FontWeight.w400,
             height: 1.5,
             color: AppColors.charcoalSlate,
           ),
-          bodySmall: GoogleFonts.plusJakartaSans(
+          bodySmall: _sans(
             fontSize: 11,
             fontWeight: FontWeight.w500,
             height: 1.4,
@@ -103,7 +139,7 @@ class AppTheme {
         foregroundColor: AppColors.charcoalSlate,
         elevation: 0,
         centerTitle: false,
-        titleTextStyle: GoogleFonts.plusJakartaSans(
+        titleTextStyle: _sans(
           color: AppColors.charcoalSlate,
           fontSize: 18,
           fontWeight: FontWeight.w700,
@@ -196,7 +232,7 @@ class AppTheme {
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
-          return GoogleFonts.plusJakartaSans(
+          return _sans(
             fontSize: 11,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             color: selected ? AppColors.forestDeep : AppColors.mutedStone,

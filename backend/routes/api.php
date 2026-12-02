@@ -10,9 +10,11 @@ use App\Http\Controllers\Api\Mitra\OrderController as MitraOrderController;
 use App\Http\Controllers\Api\Mitra\OrderMessageController as MitraOrderMessageController;
 use App\Http\Controllers\Api\Mitra\ProfileController;
 use App\Http\Controllers\Api\Mitra\ServiceController;
+use App\Http\Controllers\Api\MitraPhotoController;
 use App\Http\Controllers\Api\OrderActionController;
 use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\OrderMessageController;
+use App\Http\Controllers\Api\OrderRatingController;
 use App\Http\Controllers\Api\OrderReportPhotoController;
 use App\Http\Controllers\Api\PaymentController;
 use App\Http\Controllers\Api\MidtransWebhookController;
@@ -35,6 +37,8 @@ Route::prefix('auth')->group(function () {
 
 // Katalog publik (guest boleh)
 Route::get('service-categories', [CatalogController::class, 'categories']);
+Route::get('service-categories/{id}/photo', [CatalogController::class, 'categoryPhoto'])->whereNumber('id');
+Route::get('mitra/{mitra_id}/photo', [MitraPhotoController::class, 'show'])->whereNumber('mitra_id');
 Route::get('services', [CatalogController::class, 'services']);
 Route::get('services/{id}', [CatalogController::class, 'showService'])->whereNumber('id');
 Route::get('property-types', [CatalogController::class, 'propertyTypes']);
@@ -48,6 +52,7 @@ Route::get('orders/{order_code}/status-history', [OrderController::class, 'histo
 // P4a: aksi customer/guest pada satu pesanan (guest kirim phone, akses dicek OrderAccessService)
 Route::post('orders/{order_code}/cancel', [OrderActionController::class, 'cancel']);
 Route::post('orders/{order_code}/confirm-completion', [OrderActionController::class, 'confirmCompletion']);
+Route::post('orders/{order_code}/rating', [OrderRatingController::class, 'store'])->middleware('throttle:20,1');
 Route::get('orders/{order_code}/messages', [OrderMessageController::class, 'index']);
 Route::post('orders/{order_code}/messages', [OrderMessageController::class, 'store'])->middleware('throttle:30,1');
 Route::get('orders/{order_code}/report-photo', [OrderReportPhotoController::class, 'show']);
@@ -68,6 +73,7 @@ Route::middleware(['auth:sanctum', 'role:customer'])->group(function () {
 Route::middleware(['auth:sanctum', 'role:mitra'])->prefix('mitra')->group(function () {
     Route::get('profile', [ProfileController::class, 'show']);
     Route::put('profile', [ProfileController::class, 'update']);
+    Route::post('profile/photo', [ProfileController::class, 'updatePhoto']);
 
     Route::get('services', [ServiceController::class, 'index']);
     Route::put('services', [ServiceController::class, 'update']);

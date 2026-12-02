@@ -16,6 +16,7 @@ class MitraOffer {
   final int attemptId;
   final int attemptNumber;
   final String serviceName;
+  final List<String> serviceNames;
   final String propertySizeName;
   final DateTime? scheduledAt;
   final DateTime? expiresAt;
@@ -27,6 +28,7 @@ class MitraOffer {
     required this.attemptId,
     required this.attemptNumber,
     required this.serviceName,
+    this.serviceNames = const [],
     required this.propertySizeName,
     required this.scheduledAt,
     required this.expiresAt,
@@ -40,11 +42,24 @@ class MitraOffer {
     final property = _asMap(json['property_size']);
     final pricing = _asMap(json['pricing']);
     final addons = json['addons'] is List ? json['addons'] as List : const [];
+    final rawServices = json['services'] is List
+        ? json['services'] as List
+        : const [];
+
+    final parsedServiceNames = rawServices
+        .whereType<Map>()
+        .map((item) => item['service_name']?.toString().trim() ?? '')
+        .where((name) => name.isNotEmpty)
+        .toList();
+    final primaryName = service['service_name']?.toString() ?? 'Nama jasa';
 
     return MitraOffer(
       attemptId: _asInt(json['attempt_id']),
       attemptNumber: _asInt(json['attempt_number']),
-      serviceName: service['service_name']?.toString() ?? 'Nama jasa',
+      serviceName: primaryName,
+      serviceNames: parsedServiceNames.isNotEmpty
+          ? parsedServiceNames
+          : [primaryName],
       propertySizeName: property['size_name']?.toString() ?? '-',
       scheduledAt: DateTime.tryParse(json['scheduled_at']?.toString() ?? ''),
       expiresAt: DateTime.tryParse(json['expires_at']?.toString() ?? ''),

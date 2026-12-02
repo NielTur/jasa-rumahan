@@ -1,10 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:core/core.dart';
 
 import '../../service/catalog_service.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
-import '../service_detail_page.dart';
+import '../booking_page.dart';
 import 'service_visuals.dart';
 
 class PromoBannerData {
@@ -39,8 +42,10 @@ class PromoSection extends StatefulWidget {
 }
 
 class _PromoSectionState extends State<PromoSection> {
-  final PageController _controller = PageController(viewportFraction: 0.92);
+  final PageController _controller = PageController(viewportFraction: 0.90);
   int _activeIndex = 0;
+  Timer? _autoSlideTimer;
+  bool _isUserInteracting = false;
 
   static const List<PromoBannerData> _promos = [
     PromoBannerData(
@@ -60,9 +65,65 @@ class _PromoSectionState extends State<PromoSection> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    _startAutoSlide();
+  }
+
+  @override
   void dispose() {
+    _autoSlideTimer?.cancel();
     _controller.dispose();
     super.dispose();
+  }
+
+  void _startAutoSlide() {
+    _autoSlideTimer?.cancel();
+    if (_promos.length <= 1) return;
+
+    _autoSlideTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted || _isUserInteracting || !_controller.hasClients) return;
+      final nextIndex = (_activeIndex + 1) % _promos.length;
+      _controller.animateToPage(
+        nextIndex,
+        duration: const Duration(milliseconds: 420),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  void _pauseAutoSlide() {
+    _isUserInteracting = true;
+    _autoSlideTimer?.cancel();
+  }
+
+  void _resumeAutoSlide() {
+    _isUserInteracting = false;
+    _startAutoSlide();
+  }
+
+  void _goToPage(int index) {
+    if (!_controller.hasClients) return;
+    _startAutoSlide();
+    _controller.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 360),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  double _currentNormalizedPage() {
+    if (!_controller.hasClients || !_controller.position.hasContentDimensions) {
+      return _activeIndex.toDouble();
+    }
+
+    final maxExtent = _controller.position.maxScrollExtent;
+    if (maxExtent > 0 && _promos.length > 1) {
+      return (_controller.offset / maxExtent).clamp(0.0, 1.0) *
+          (_promos.length - 1);
+    }
+
+    return _controller.page ?? _activeIndex.toDouble();
   }
 
   void _handlePromoTap(PromoBannerData promo) {
@@ -82,134 +143,194 @@ class _PromoSectionState extends State<PromoSection> {
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Promo Spesial',
-                style: Theme.of(context).textTheme.titleMedium,
+          child: Text(
+            'Promo Spesial',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 186,
+          child: Listener(
+            onPointerDown: (_) => _pauseAutoSlide(),
+            onPointerUp: (_) => _resumeAutoSlide(),
+            onPointerCancel: (_) => _resumeAutoSlide(),
+            child: NotificationListener<UserScrollNotification>(
+              onNotification: (notification) {
+                if (notification.direction != ScrollDirection.idle) {
+                  _pauseAutoSlide();
+                } else if (_isUserInteracting) {
+                  _resumeAutoSlide();
+                }
+                return false;
+              },
+              child: PageView.builder(
+                controller: _controller,
+                padEnds: false,
+                physics: const BouncingScrollPhysics(
+                  parent: AlwaysScrollableScrollPhysics(),
+                ),
+                itemCount: _promos.length,
+                onPageChanged: (index) {
+                  setState(() => _activeIndex = index);
+                },
+                itemBuilder: (context, index) {
+                  final promo = _promos[index];
+                  final leftPadding = index == 0 ? 20.0 : 6.0;
+                  final rightPadding = index == _promos.length - 1 ? 20.0 : 6.0;
+
+                  return AnimatedBuilder(
+                    animation: _controller,
+                    builder: (context, child) {
+                      final page = _currentNormalizedPage();
+                      final distance = (page - index).abs().clamp(0.0, 1.0);
+                      final scale = 1.0 - (distance * 0.04);
+                      final opacity = 1.0 - (distance * 0.16);
+
+                      return Padding(
+                        padding: EdgeInsets.only(
+                          left: leftPadding,
+                          right: rightPadding,
+                        ),
+                        child: Transform.scale(
+                          scale: scale,
+                          alignment: Alignment.center,
+                          child: Opacity(opacity: opacity, child: child),
+                        ),
+                      );
+                    },
+                    child: Material(
+                      color: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                        side: const BorderSide(color: AppColors.borderHairline),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(20),
+                        splashColor: Colors.white.withValues(alpha: 0.16),
+                        highlightColor: Colors.white.withValues(alpha: 0.06),
+                        onTap: () => _handlePromoTap(promo),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            AppIllustration(
+                              assetPath: promo.assetPath,
+                              borderRadius: BorderRadius.zero,
+                            ),
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    AppColors.forestDeep.withValues(
+                                      alpha: 0.12,
+                                    ),
+                                    AppColors.forestDeep.withValues(
+                                      alpha: 0.86,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.mintTint,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      promo.tag,
+                                      style: AppTheme.mono(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.forestDeep,
+                                      ),
+                                    ),
+                                  ),
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        promo.title,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleMedium
+                                            ?.copyWith(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        promo.subtitle,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.copyWith(color: Colors.white70),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
               ),
-              Row(
-                children: List.generate(_promos.length, (index) {
-                  final active = index == _activeIndex;
-                  return AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    margin: const EdgeInsets.only(left: 5),
-                    width: active ? 18 : 6,
-                    height: 6,
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: List.generate(_promos.length, (index) {
+            final active = index == _activeIndex;
+            return Semantics(
+              button: true,
+              selected: active,
+              label: 'Slide promo ${index + 1}',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => _goToPage(index),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 6,
+                  ),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 240),
+                    curve: Curves.easeOutCubic,
+                    width: active ? 22 : 7,
+                    height: 7,
                     decoration: BoxDecoration(
                       color: active
                           ? AppColors.forestDeep
                           : AppColors.borderHairline,
                       borderRadius: BorderRadius.circular(6),
                     ),
-                  );
-                }),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: 186,
-          child: PageView.builder(
-            controller: _controller,
-            itemCount: _promos.length,
-            onPageChanged: (index) => setState(() => _activeIndex = index),
-            itemBuilder: (context, index) {
-              final promo = _promos[index];
-              return Padding(
-                padding: const EdgeInsets.only(right: 12),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(20),
-                  onTap: () => _handlePromoTap(promo),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppColors.borderHairline),
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(20),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          AppIllustration(
-                            assetPath: promo.assetPath,
-                            borderRadius: BorderRadius.zero,
-                          ),
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  AppColors.forestDeep.withValues(alpha: 0.12),
-                                  AppColors.forestDeep.withValues(alpha: 0.86),
-                                ],
-                              ),
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.mintTint,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    promo.tag,
-                                    style: AppTheme.mono(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.forestDeep,
-                                    ),
-                                  ),
-                                ),
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      promo.title,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleMedium
-                                          ?.copyWith(
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      promo.subtitle,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall
-                                          ?.copyWith(color: Colors.white70),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
                   ),
                 ),
-              );
-            },
-          ),
+              ),
+            );
+          }),
         ),
       ],
     );
@@ -217,7 +338,7 @@ class _PromoSectionState extends State<PromoSection> {
 }
 
 /// Kartu Katalog Kategori Jasa di Beranda Customer.
-/// Saat diketuk, masuk ke Detail Katalog yang berisi pemilihan layanan spesifik di dalamnya.
+/// Saat diketuk, langsung masuk ke halaman Checkout Pesanan (BookingPage).
 class CategoryCatalogTile extends StatelessWidget {
   final ServiceCategory category;
   final List<ServiceItem> categoryServices;
@@ -238,9 +359,10 @@ class CategoryCatalogTile extends StatelessWidget {
     final result = await Navigator.push<OrderResult>(
       context,
       MaterialPageRoute(
-        builder: (_) => ServiceDetailPage(
-          service: categoryServices.first,
+        builder: (_) => BookingPage(
+          initialService: categoryServices.first,
           categoryName: category.categoryName,
+          categoryImageUrl: category.imageUrl,
           categoryServices: categoryServices,
           catalogService: catalogService,
         ),
@@ -256,8 +378,6 @@ class CategoryCatalogTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final asset = ServiceVisuals.assetForServiceName(category.categoryName);
     final icon = ServiceVisuals.iconForServiceName(category.categoryName);
-    final previewItems = categoryServices.take(3).toList();
-    final remaining = categoryServices.length - previewItems.length;
 
     return Card(
       child: InkWell(
@@ -265,125 +385,73 @@ class CategoryCatalogTile extends StatelessWidget {
         onTap: () => _openCategory(context),
         child: Padding(
           padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Row(
             children: [
-              Row(
-                children: [
-                  AppIllustration(
-                    assetPath: asset,
-                    fallbackIcon: icon,
-                    width: 82,
-                    height: 82,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          category.categoryName,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        if (category.description != null &&
-                            category.description!.trim().isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            category.description!.trim(),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: AppColors.mutedStone,
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.checklist_rounded,
-                              size: 15,
-                              color: AppColors.emeraldActive,
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              '${categoryServices.length} pilihan layanan jasa',
-                              style: AppTheme.mono(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.forestDeep,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: AppColors.mintTint,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(
-                      Icons.arrow_forward_ios_rounded,
-                      size: 15,
-                      color: AppColors.forestDeep,
-                    ),
-                  ),
-                ],
+              AppIllustration(
+                assetPath: asset,
+                imageUrl: category.imageUrl,
+                fallbackIcon: icon,
+                width: 78,
+                height: 78,
+                borderRadius: BorderRadius.circular(14),
               ),
-              if (previewItems.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                const Divider(height: 1),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    ...previewItems.map(
-                      (item) => Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceSand.withValues(alpha: 0.7),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          item.serviceName,
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: AppColors.charcoalSlate,
-                            fontWeight: FontWeight.w600,
-                          ),
+                    Text(
+                      category.categoryName,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    if (category.description != null &&
+                        category.description!.trim().isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        category.description!.trim(),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: AppColors.mutedStone,
                         ),
                       ),
-                    ),
-                    if (remaining > 0)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
+                    ],
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.checklist_rounded,
+                          size: 14,
+                          color: AppColors.emeraldActive,
                         ),
-                        decoration: BoxDecoration(
-                          color: AppColors.mintTint,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          '+$remaining lainnya',
+                        const SizedBox(width: 5),
+                        Text(
+                          '${categoryServices.length} pilihan layanan',
                           style: AppTheme.mono(
                             fontSize: 11,
+                            fontWeight: FontWeight.w600,
                             color: AppColors.forestDeep,
                           ),
                         ),
-                      ),
+                      ],
+                    ),
                   ],
                 ),
-              ],
+              ),
+              const SizedBox(width: 8),
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: AppColors.mintTint,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.arrow_forward_ios_rounded,
+                  size: 15,
+                  color: AppColors.forestDeep,
+                ),
+              ),
             ],
           ),
         ),
@@ -393,18 +461,27 @@ class CategoryCatalogTile extends StatelessWidget {
 }
 
 class ServiceTile extends StatelessWidget {
-  const ServiceTile({super.key, required this.service, this.onOrderCreated});
+  const ServiceTile({
+    super.key,
+    required this.service,
+    this.catalogService,
+    this.categoryImageUrl,
+    this.onOrderCreated,
+  });
 
   final ServiceItem service;
+  final CatalogService? catalogService;
+  final String? categoryImageUrl;
   final ValueChanged<OrderResult>? onOrderCreated;
 
-  Future<void> _openDetail(BuildContext context) async {
+  Future<void> _openBooking(BuildContext context) async {
     final result = await Navigator.push<OrderResult>(
       context,
       MaterialPageRoute(
-        builder: (_) => ServiceDetailPage(
-          service: service,
-          catalogService: CatalogService(),
+        builder: (_) => BookingPage(
+          initialService: service,
+          categoryImageUrl: categoryImageUrl,
+          catalogService: catalogService ?? CatalogService(),
         ),
       ),
     );
@@ -422,13 +499,14 @@ class ServiceTile extends StatelessWidget {
     return Card(
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
-        onTap: () => _openDetail(context),
+        onTap: () => _openBooking(context),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(
             children: [
               AppIllustration(
                 assetPath: asset,
+                imageUrl: categoryImageUrl,
                 fallbackIcon: icon,
                 width: 82,
                 height: 82,

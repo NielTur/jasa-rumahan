@@ -6,7 +6,9 @@ use App\Models\PropertySize;
 use App\Models\PropertyType;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class PropertySizeController extends MasterController
 {
@@ -78,5 +80,24 @@ class PropertySizeController extends MasterController
         return [
             'max_area.gte' => 'Luas maksimum harus lebih besar atau sama dengan luas minimum.',
         ];
+    }
+
+    // Hapus aman (B-12): tolak jika ukuran properti sudah pernah dipakai pada pesanan.
+    public function destroy(int $id): RedirectResponse
+    {
+        $size = PropertySize::findOrFail($id);
+
+        if ($size->orders()->exists()) {
+            return redirect()->route($this->routeBase() . '.index')
+                ->with('error', 'Ukuran properti sudah pernah digunakan pada pesanan sehingga tidak dapat dihapus. Gunakan tombol Nonaktifkan.');
+        }
+
+        DB::transaction(function () use ($size) {
+            $size->prices()->delete();
+            $size->delete();
+        });
+
+        return redirect()->route($this->routeBase() . '.index')
+            ->with('success', "Data {$this->title()} berhasil dihapus.");
     }
 }

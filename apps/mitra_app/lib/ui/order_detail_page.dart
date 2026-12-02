@@ -11,15 +11,20 @@ import 'mitra_chat_page.dart';
 
 class OrderDetailPage extends StatefulWidget {
   final String orderCode;
+  final MitraOrderService? orderService;
 
-  const OrderDetailPage({super.key, required this.orderCode});
+  const OrderDetailPage({
+    super.key,
+    required this.orderCode,
+    this.orderService,
+  });
 
   @override
   State<OrderDetailPage> createState() => _OrderDetailPageState();
 }
 
 class _OrderDetailPageState extends State<OrderDetailPage> {
-  final _service = MitraOrderService();
+  late final MitraOrderService _service;
   final _picker = ImagePicker();
 
   MitraOrder? _order;
@@ -30,6 +35,7 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
   @override
   void initState() {
     super.initState();
+    _service = widget.orderService ?? MitraOrderService();
     _loadDetail();
   }
 
@@ -456,13 +462,17 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
             const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
                   child: Text(
-                    order.serviceName,
+                    order.serviceNames.length > 1
+                        ? '${order.serviceNames.length} Layanan Terpilih'
+                        : order.serviceName,
                     style: Theme.of(context).textTheme.headlineMedium,
                   ),
                 ),
+                const SizedBox(width: 10),
                 Text(
                   AppFormatters.currency(order.totalPrice),
                   style: AppTheme.mono(
@@ -472,7 +482,36 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
                 ),
               ],
             ),
-            const SizedBox(height: 4),
+            if (order.serviceNames.length > 1) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: order.serviceNames
+                    .map(
+                      (name) => Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.mintTint.withValues(alpha: 0.7),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          name,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: AppColors.forestDeep,
+                                fontWeight: FontWeight.w700,
+                              ),
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
+            ],
+            const SizedBox(height: 6),
             Text(
               order.scheduledAt != null
                   ? '${order.propertySizeName} · ${AppFormatters.dateTime(order.scheduledAt!)} WIB · ± ${order.durationMinutes} mnt'

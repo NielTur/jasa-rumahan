@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Services\RatingService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -21,8 +22,12 @@ class UserResource extends JsonResource
         ];
 
         if ($this->role === 'mitra' && $this->mitraProfile) {
+            $rating = app(RatingService::class)->summaryForMitra($this->mitraProfile->id);
             $data['mitra_id'] = $this->mitraProfile->id;
             $data['verification_status'] = $this->mitraProfile->verification_status;
+            $data['photo_url'] = $this->mitraProfile->photoUrl($request);
+            $data['average_rating'] = $rating['average_rating'];
+            $data['total_reviews'] = $rating['total_reviews'];
         }
 
         // CR-22: Sertakan alamat utama customer agar otomatis terisi saat checkout

@@ -29,7 +29,10 @@ class AuthController extends Controller
 
     public function registerMitra(RegisterMitraRequest $request): JsonResponse
     {
-        [$user, $token] = $this->auth->registerMitra($request->validated());
+        [$user, $token] = $this->auth->registerMitra(
+            $request->validated(),
+            $request->file('profile_photo')
+        );
 
         return ApiResponse::success($this->authPayload($user, $token), 'Registrasi mitra berhasil.', 201);
     }

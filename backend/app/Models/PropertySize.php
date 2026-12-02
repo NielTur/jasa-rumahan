@@ -33,4 +33,9 @@ class PropertySize extends Model
     {
         return $this->hasMany(ServicePrice::class, 'property_size_id');
     }
+
+    public function orders(): HasMany
+    {
+        return $this->hasMany(Order::class, 'property_size_id');
+    }
 }

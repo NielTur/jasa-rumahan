@@ -147,18 +147,22 @@ class MatchingService
         return $cancelled;
     }
 
-    // D-16: mitra eligible yang belum pernah ditawari.
-    // Prioritaskan mitra yang sedang online/aktif di aplikasi (token Sanctum dipakai <= 10 menit terakhir),
-    // lalu beban order aktif paling sedikit di hari itu, sisanya acak. service_area tidak dipakai di MVP.
+    // D-16 + CR-35: mitra eligible yang belum pernah ditawari.
+    // Prioritas 3 tingkat agar mitra yang benar-benar login tidak kalah dari akun demo offline:
+    //   Tier 0 = aktif baru-baru ini (heartbeat cache / token <= 15 mnt)
+    //   Tier 1 = sedang login (punya token Sanctum aktif meski tab sempat idle di background)
+    //   Tier 2 = belum pernah login / sudah logout
+    // Dalam tier yang sama: urut beban order hari itu paling sedikit, lalu aktivitas terbaru.
     private function nextCandidate(Order $order): ?int
     {
-        $slot = $this->scheduling->findSlot($order->scheduled_at);
-        [$start, $end] = $slot ?? [$order->scheduled_at->copy(), $order->scheduled_at->copy()->addHours(2)];
+        $duration = (int) ($order->duration_minutes ?? 120);
+        $slot = $this->scheduling->findSlot($order->scheduled_at, $duration);
+        [$start, $end] = $slot ?? [$order->scheduled_at->copy(), $order->scheduled_at->copy()->addMinutes($duration)];
 
         $tried = OrderMitraAttempt::where('order_id', $order->id)->pluck('mitra_id');
 
         $candidates = $this->scheduling
-            ->eligibleMitraIds($order->service, $start, $end)
+            ->eligibleMitraIds($order->serviceIds(), $start, $end, $duration)
             ->diff($tried)
             ->values();
 
@@ -173,24 +177,42 @@ class MatchingService
             ->groupBy('mitra_id')
             ->pluck('total', 'mitra_id');
 
-        // Deteksi mitra yang sedang aktif membuka aplikasi Mitra (heartbeat cache atau Sanctum <= 10 menit).
-        $onlineByToken = DB::table('mitra_profiles')
+        // Ambil aktivitas token Sanctum terakhir per mitra (untuk bedakan sedang login vs akun demo tak aktif).
+        $tokenStats = DB::table('mitra_profiles')
             ->join('personal_access_tokens', function ($join) {
                 $join->on('personal_access_tokens.tokenable_id', '=', 'mitra_profiles.user_id')
                     ->where('personal_access_tokens.tokenable_type', '=', \App\Models\User::class);
             })
             ->whereIn('mitra_profiles.id', $candidates)
-            ->where('personal_access_tokens.last_used_at', '>=', now()->subMinutes(10))
-            ->distinct()
-            ->pluck('mitra_profiles.id')
-            ->flip();
+            ->selectRaw('mitra_profiles.id as mitra_id, MAX(COALESCE(personal_access_tokens.last_used_at, personal_access_tokens.created_at)) as last_active')
+            ->groupBy('mitra_profiles.id')
+            ->pluck('last_active', 'mitra_id');
+
+        $recentCutoff = now()->subMinutes(15);
 
         return $candidates
             ->shuffle()
-            ->sortBy(fn($id) => [
-                (Cache::has("mitra:online:{$id}") || $onlineByToken->has($id)) ? 0 : 1,
-                (int) $load->get($id, 0),
-            ])
+            ->sortBy(function ($id) use ($load, $tokenStats, $recentCutoff) {
+                $lastActiveRaw = $tokenStats->get($id);
+                $lastActive = $lastActiveRaw ? \Carbon\Carbon::parse($lastActiveRaw) : null;
+
+                if (Cache::has("mitra:online:{$id}") || ($lastActive !== null && $lastActive->gte($recentCutoff))) {
+                    $tier = 0;
+                } elseif ($lastActive !== null) {
+                    $tier = 1;
+                } else {
+                    $tier = 2;
+                }
+
+                // Negatif timestamp agar yang paling baru aktif didahulukan di dalam tier yang sama.
+                $recencySort = $lastActive ? -$lastActive->timestamp : 0;
+
+                return [
+                    $tier,
+                    (int) $load->get($id, 0),
+                    $recencySort,
+                ];
+            })
             ->values()
             ->first();
     }

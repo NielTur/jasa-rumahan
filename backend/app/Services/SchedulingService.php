@@ -62,22 +62,40 @@ class SchedulingService
     }
 
     /**
-     * ID mitra yang boleh ditawari order ini (docs desain 9.3):
-     * approved, tersedia, akun aktif, menyediakan jasa itu (aktif), jadwal harian mencakup slot,
-     * dan tidak bentrok dengan order aktif lain.
+     * ID mitra yang boleh ditawari order ini (docs desain 9.3 + CR-34 multi-jasa):
+     * approved, tersedia, akun aktif, menyediakan SELURUH jasa yang dipilih (aktif),
+     * jadwal harian mencakup slot, dan tidak bentrok dengan order aktif lain.
+     *
+     * @param  Service|array<int>  $serviceOrIds
      */
-    public function eligibleMitraIds(Service $service, Carbon $start, Carbon $end): Collection
-    {
-        $dayOfWeek = $start->dayOfWeek; // Carbon: 0 = Minggu ... 6 = Sabtu (D-09)
-        $jobEnd = $start->copy()->addMinutes($service->duration_minutes ?? 120);
+    public function eligibleMitraIds(
+        Service|array $serviceOrIds,
+        Carbon $start,
+        Carbon $end,
+        ?int $durationMinutes = null
+    ): Collection {
+        $serviceIds = $serviceOrIds instanceof Service
+            ? [$serviceOrIds->id]
+            : array_values(array_unique(array_map('intval', $serviceOrIds)));
 
-        return MitraProfile::query()
+        $duration = $durationMinutes
+            ?? ($serviceOrIds instanceof Service ? ($serviceOrIds->duration_minutes ?? 120) : 120);
+
+        $dayOfWeek = $start->dayOfWeek; // Carbon: 0 = Minggu ... 6 = Sabtu (D-09)
+        $jobEnd = $start->copy()->addMinutes($duration);
+
+        $query = MitraProfile::query()
             ->where('verification_status', 'approved')
             ->where('is_available', true)
-            ->whereHas('user', fn($q) => $q->where('account_status', 'active'))
-            ->whereHas('services', fn($q) => $q
-                ->where('services.id', $service->id)
-                ->where('mitra_services.status', 'active'))
+            ->whereHas('user', fn($q) => $q->where('account_status', 'active'));
+
+        foreach ($serviceIds as $sid) {
+            $query->whereHas('services', fn($q) => $q
+                ->where('services.id', $sid)
+                ->where('mitra_services.status', 'active'));
+        }
+
+        return $query
             ->whereHas('availabilities', fn($q) => $q
                 ->where('day_of_week', $dayOfWeek)
                 ->where('is_active', true)

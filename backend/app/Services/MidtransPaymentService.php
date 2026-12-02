@@ -8,6 +8,7 @@ use App\Models\OrderStatusHistory;
 use App\Models\Payment;
 use App\Support\OrderStatus;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -70,9 +71,10 @@ class MidtransPaymentService
 
             // D-28: slot tidak ditahan, jadi cek ulang sebelum customer membayar. Kalau sudah tidak
             // ada mitra eligible, tolak SEKARANG (409) supaya customer tidak bayar lalu harus refund.
-            [$slotStart, $slotEnd] = $this->scheduling->findSlot($locked->scheduled_at)
-                ?? [$locked->scheduled_at->copy(), $locked->scheduled_at->copy()->addHours(2)];
-            if ($this->scheduling->eligibleMitraIds($locked->service, $slotStart, $slotEnd)->isEmpty()) {
+            $orderDuration = (int) ($locked->duration_minutes ?? 120);
+            [$slotStart, $slotEnd] = $this->scheduling->findSlot($locked->scheduled_at, $orderDuration)
+                ?? [$locked->scheduled_at->copy(), $locked->scheduled_at->copy()->addMinutes($orderDuration)];
+            if ($this->scheduling->eligibleMitraIds($locked->serviceIds(), $slotStart, $slotEnd, $orderDuration)->isEmpty()) {
                 throw new ApiException('Slot waktu pesanan ini sudah tidak tersedia. Silakan buat pesanan dengan jadwal lain.', 409);
             }
 
@@ -121,6 +123,18 @@ class MidtransPaymentService
                 if (str_contains($e->getMessage(), '401')) {
                     throw new ApiException(
                         'Kunci MIDTRANS_SERVER_KEY di backend/.env ditolak Midtrans (401 Unauthorized). Perbarui Server Key & Client Key Sandbox dari Midtrans Dashboard.',
+                        502
+                    );
+                }
+                if (str_contains($e->getMessage(), 'CURL Error')) {
+                    if (stripos($e->getMessage(), 'timed out') !== false) {
+                        throw new ApiException(
+                            'Koneksi ke server Midtrans timeout (jaringan lambat atau beban CPU tinggi). Silakan coba klik Bayar lagi, atau gunakan tombol Simulasi Bayar untuk demo lokal.',
+                            502
+                        );
+                    }
+                    throw new ApiException(
+                        'Tidak dapat terhubung ke server Midtrans (memerlukan koneksi internet). Untuk demo lokal tanpa internet, gunakan tombol Simulasi Bayar.',
                         502
                     );
                 }
@@ -243,6 +257,13 @@ class MidtransPaymentService
             return;
         }
 
+        // Cegah penumpukan panggilan cURL paralel untuk transaksi yang sama saat polling tumpang tindih
+        // (mis. jeda CPU saat merekam OBS); panggilan berikutnya tetap sinkron segera setelah lock dilepas.
+        $lock = Cache::lock('midtrans:sync:' . $payment->gateway_order_id, 15);
+        if (!$lock->get()) {
+            return;
+        }
+
         try {
             $status = $this->gateway->fetchTransactionStatus($payment->gateway_order_id);
             $payload = is_object($status) ? (array) $status : (array) $status;
@@ -253,6 +274,8 @@ class MidtransPaymentService
                 'gateway_order_id' => $payment->gateway_order_id,
                 'exception' => $e->getMessage(),
             ]);
+        } finally {
+            $lock->release();
         }
     }
 

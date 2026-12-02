@@ -13,6 +13,8 @@ use App\Models\ServiceCategory;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 // Katalog publik (tanpa login). Hanya data aktif yang tampil.
 class CatalogController extends Controller
@@ -25,6 +27,22 @@ class CatalogController extends Controller
 
         return ApiResponse::success(
             $data->map(fn($c) => (new ServiceCategoryResource($c))->resolve())->all()
+        );
+    }
+
+    // Sajikan foto kategori lewat jalur /api/* agar bebas CORS di Flutter Web & bebas symlink Windows.
+    public function categoryPhoto(int $id): StreamedResponse
+    {
+        $category = ServiceCategory::find($id);
+
+        if (!$category || !$category->image_path || !Storage::disk('public')->exists($category->image_path)) {
+            throw new ApiException('Foto kategori tidak ditemukan.', 404);
+        }
+
+        return Storage::disk('public')->response(
+            $category->image_path,
+            null,
+            ['Cache-Control' => 'public, max-age=3600']
         );
     }
 

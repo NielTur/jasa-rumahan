@@ -4,8 +4,10 @@ namespace App\Services;
 
 use App\Models\MitraProfile;
 use App\Models\Service;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 // Pengaturan akun mitra: profil, jasa yang ditawarkan, jadwal operasional.
 // Controller tipis, semua logika di sini (B-1).
@@ -14,6 +16,26 @@ class MitraSetupService
     public function updateProfile(MitraProfile $mitra, array $data): MitraProfile
     {
         $mitra->update($data);
+
+        return $mitra->refresh()->load('user');
+    }
+
+    // Perbarui foto profil mitra dan bersihkan berkas lama jika sudah tidak dipakai mitra lain.
+    public function updateProfilePhoto(MitraProfile $mitra, UploadedFile $photo): MitraProfile
+    {
+        $newPath = $photo->store('mitra-photos', 'public');
+        $oldPath = $mitra->profile_photo_path;
+
+        $mitra->update(['profile_photo_path' => $newPath]);
+
+        if ($oldPath && $oldPath !== $newPath) {
+            $stillUsed = MitraProfile::where('profile_photo_path', $oldPath)
+                ->where('id', '!=', $mitra->id)
+                ->exists();
+            if (!$stillUsed && Storage::disk('public')->exists($oldPath)) {
+                Storage::disk('public')->delete($oldPath);
+            }
+        }
 
         return $mitra->refresh()->load('user');
     }

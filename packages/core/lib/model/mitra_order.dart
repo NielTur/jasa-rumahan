@@ -24,6 +24,7 @@ class MitraOrder {
   final String orderCode;
   final String orderStatus;
   final String serviceName;
+  final List<String> serviceNames;
   final String propertySizeName;
   final DateTime? scheduledAt;
   final int durationMinutes;
@@ -41,6 +42,7 @@ class MitraOrder {
     required this.orderCode,
     required this.orderStatus,
     required this.serviceName,
+    this.serviceNames = const [],
     required this.propertySizeName,
     required this.scheduledAt,
     required this.durationMinutes,
@@ -62,12 +64,25 @@ class MitraOrder {
     final pricing = _orderMap(json['pricing']);
     final payment = _orderMap(json['payment']);
     final rawAddons = json['addons'] is List ? json['addons'] as List : const [];
+    final rawServices = json['services'] is List
+        ? json['services'] as List
+        : const [];
     final rawReport = json['completion_report'];
+
+    final parsedServiceNames = rawServices
+        .whereType<Map>()
+        .map((item) => item['service_name']?.toString().trim() ?? '')
+        .where((name) => name.isNotEmpty)
+        .toList();
+    final primaryName = service['service_name']?.toString() ?? 'Nama jasa';
 
     return MitraOrder(
       orderCode: json['order_code']?.toString() ?? '-',
       orderStatus: json['order_status']?.toString() ?? '',
-      serviceName: service['service_name']?.toString() ?? 'Nama jasa',
+      serviceName: primaryName,
+      serviceNames: parsedServiceNames.isNotEmpty
+          ? parsedServiceNames
+          : [primaryName],
       propertySizeName: property['size_name']?.toString() ?? '-',
       scheduledAt: DateTime.tryParse(json['scheduled_at']?.toString() ?? ''),
       durationMinutes: _orderInt(json['duration_minutes']),

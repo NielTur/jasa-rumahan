@@ -79,23 +79,35 @@
                             <td class="text-end">
                                 @if ($u->role === 'admin')
                                     <span class="small" style="color: var(--hc-muted);">-</span>
-                                @elseif ($u->account_status === 'active')
-                                    <form method="POST" action="{{ route('admin.users.status', ['id' => $u->id]) }}"
-                                        class="d-inline"
-                                        onsubmit="return confirm('Suspend akun ini? Pengguna akan dikeluarkan dan tidak bisa masuk lagi.');">
-                                        @csrf
-                                        @method('PATCH')
-                                        <input type="hidden" name="status" value="suspended">
-                                        <button type="submit" class="btn btn-outline-danger btn-sm">Suspend</button>
-                                    </form>
                                 @else
-                                    <form method="POST" action="{{ route('admin.users.status', ['id' => $u->id]) }}"
-                                        class="d-inline" onsubmit="return confirm('Aktifkan akun ini?');">
-                                        @csrf
-                                        @method('PATCH')
-                                        <input type="hidden" name="status" value="active">
-                                        <button type="submit" class="btn btn-outline-success btn-sm">Aktifkan</button>
-                                    </form>
+                                    <div class="d-inline-flex gap-1 justify-content-end">
+                                        @if ($u->account_status === 'active')
+                                            <form method="POST" action="{{ route('admin.users.status', ['id' => $u->id]) }}"
+                                                class="d-inline"
+                                                onsubmit="return confirm('Suspend akun ini? Pengguna akan dikeluarkan dan tidak bisa masuk lagi.');">
+                                                @csrf
+                                                @method('PATCH')
+                                                <input type="hidden" name="status" value="suspended">
+                                                <button type="submit" class="btn btn-outline-warning btn-sm">Suspend</button>
+                                            </form>
+                                        @else
+                                            <form method="POST" action="{{ route('admin.users.status', ['id' => $u->id]) }}"
+                                                class="d-inline" onsubmit="return confirm('Aktifkan akun ini?');">
+                                                @csrf
+                                                @method('PATCH')
+                                                <input type="hidden" name="status" value="active">
+                                                <button type="submit" class="btn btn-outline-success btn-sm">Aktifkan</button>
+                                            </form>
+                                        @endif
+
+                                        <form method="POST" action="{{ route('admin.users.destroy', ['id' => $u->id]) }}"
+                                            class="d-inline"
+                                            onsubmit="return confirm('Hapus akun {{ addslashes($u->full_name) }} secara permanen?');">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="btn btn-outline-danger btn-sm">Hapus</button>
+                                        </form>
+                                    </div>
                                 @endif
                             </td>
                         </tr>

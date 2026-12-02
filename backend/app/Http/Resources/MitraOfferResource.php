@@ -12,8 +12,23 @@ class MitraOfferResource extends JsonResource
     public function toArray(Request $request): array
     {
         $order = $this->order;
+        $order->loadMissing(['service', 'orderServices', 'propertySize', 'addons']);
         $expiresAt = $this->offered_at->copy()
             ->addSeconds((int) config('marketplace.mitra_response_seconds'));
+
+        $serviceLines = $order->orderServices->isNotEmpty()
+            ? $order->orderServices->map(fn($line) => [
+                'service_id' => (int) $line->service_id,
+                'service_name' => $line->service_name,
+                'price' => (int) $line->service_price,
+                'duration_minutes' => (int) $line->duration_minutes,
+            ])->values()->all()
+            : [[
+                'service_id' => (int) $order->service_id,
+                'service_name' => $order->service->service_name,
+                'price' => (int) $order->service_price,
+                'duration_minutes' => (int) ($order->duration_minutes ?? 120),
+            ]];
 
         return [
             'attempt_id' => $this->id,
@@ -22,8 +37,9 @@ class MitraOfferResource extends JsonResource
             'expires_at' => $expiresAt->toIso8601String(), // untuk countdown di Flutter
             'service' => [
                 'id' => $order->service_id,
-                'service_name' => $order->service->service_name,
+                'service_name' => $order->displayServiceName(),
             ],
+            'services' => $serviceLines,
             'property_size' => [
                 'id' => $order->property_size_id,
                 'size_name' => $order->propertySize->size_name,

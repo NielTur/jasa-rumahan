@@ -30,7 +30,7 @@
                 <div class="card-body">
                     <dl class="row hc-dl mb-0">
                         <dt class="col-sm-4">Jasa</dt>
-                        <dd class="col-sm-8 fw-semibold">{{ $order->service->service_name }}</dd>
+                        <dd class="col-sm-8 fw-semibold">{{ $order->displayServiceName() }}</dd>
                         <dt class="col-sm-4">Ukuran</dt>
                         <dd class="col-sm-8">{{ $order->propertySize->size_name }}</dd>
                         <dt class="col-sm-4">Jadwal</dt>
@@ -100,10 +100,19 @@
                 <div class="card-header">Rincian harga</div>
                 <table class="table align-middle mb-0">
                     <tbody>
-                        <tr>
-                            <td>{{ $order->service->service_name }} ({{ $order->propertySize->size_name }})</td>
-                            <td class="text-end hc-mono">Rp {{ number_format($order->service_price, 0, ',', '.') }}</td>
-                        </tr>
+                        @if ($order->orderServices->isNotEmpty())
+                            @foreach ($order->orderServices as $svcLine)
+                                <tr>
+                                    <td>{{ $svcLine->service_name }} ({{ $order->propertySize->size_name }})</td>
+                                    <td class="text-end hc-mono">Rp {{ number_format($svcLine->service_price, 0, ',', '.') }}</td>
+                                </tr>
+                            @endforeach
+                        @else
+                            <tr>
+                                <td>{{ $order->service->service_name }} ({{ $order->propertySize->size_name }})</td>
+                                <td class="text-end hc-mono">Rp {{ number_format($order->service_price, 0, ',', '.') }}</td>
+                            </tr>
+                        @endif
                         @foreach ($order->addons as $a)
                             <tr>
                                 <td>{{ $a->addon_name }} &times; {{ $a->quantity }}</td>
@@ -181,30 +190,109 @@
     </div>
 
     <div class="card">
-        <div class="card-header">Riwayat status</div>
-        <div class="table-responsive">
-            <table class="table align-middle mb-0">
-                <thead>
-                    <tr>
-                        <th>Waktu</th>
-                        <th>Dari</th>
-                        <th>Ke</th>
-                        <th>Oleh</th>
-                        <th>Catatan</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach ($order->statusHistories->sortBy('id') as $h)
-                        <tr>
-                            <td class="hc-mono small" style="color: var(--hc-muted);">{{ $h->created_at->format('d/m/Y H:i:s') }}</td>
-                            <td>{{ $h->old_status ? \App\Support\OrderStatus::label($h->old_status) : '-' }}</td>
-                            <td class="fw-semibold" style="color: var(--hc-forest);">{{ \App\Support\OrderStatus::label($h->new_status) }}</td>
-                            <td>{{ $h->changedBy?->full_name ?? 'Sistem / guest' }}</td>
-                            <td>{{ $h->note ?? '-' }}</td>
-                        </tr>
-                    @endforeach
-                </tbody>
-            </table>
+        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <span>Bukti Foto Pekerjaan Mitra</span>
+            @if ($order->completion_photo_path)
+                <span class="hc-badge hc-badge-success">Sudah diunggah</span>
+            @else
+                <span class="hc-badge hc-badge-neutral">Belum diunggah</span>
+            @endif
+        </div>
+        <div class="card-body">
+            @if ($order->completion_photo_path)
+                @php
+                    $photoUrl = route('admin.orders.report-photo', ['id' => $order->id])
+                        . '?v=' . substr(md5($order->completion_photo_path), 0, 12);
+                @endphp
+                <div class="row g-4 align-items-start">
+                    <div class="col-md-5 col-lg-4">
+                        <button type="button" class="hc-report-photo-btn p-0 border-0 bg-transparent w-100 text-start"
+                            data-bs-toggle="modal" data-bs-target="#modalBuktiFoto" title="Klik untuk perbesar foto">
+                            <img src="{{ $photoUrl }}"
+                                alt="Bukti foto pekerjaan pesanan {{ $order->order_code }}"
+                                class="img-fluid rounded-3 border w-100"
+                                style="max-height: 280px; object-fit: cover; cursor: zoom-in;">
+                        </button>
+                        <div class="d-flex flex-wrap gap-2 mt-2">
+                            <button type="button" class="btn btn-outline-primary btn-sm"
+                                data-bs-toggle="modal" data-bs-target="#modalBuktiFoto">
+                                Perbesar Foto
+                            </button>
+                            <a href="{{ $photoUrl }}" target="_blank" rel="noopener"
+                                class="btn btn-outline-secondary btn-sm">
+                                Buka Ukuran Penuh
+                            </a>
+                        </div>
+                    </div>
+                    <div class="col-md-7 col-lg-8">
+                        <dl class="row hc-dl mb-0">
+                            <dt class="col-sm-4">Catatan Mitra</dt>
+                            <dd class="col-sm-8">
+                                @if ($order->completion_note)
+                                    {{ $order->completion_note }}
+                                @else
+                                    <span style="color: var(--hc-muted);">Tidak ada catatan tambahan.</span>
+                                @endif
+                            </dd>
+                            <dt class="col-sm-4">Waktu Selesai</dt>
+                            <dd class="col-sm-8 hc-mono">
+                                @if ($order->completed_at)
+                                    {{ $order->completed_at->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB
+                                @else
+                                    <span class="font-sans" style="color: var(--hc-muted);">Menunggu konfirmasi selesai</span>
+                                @endif
+                            </dd>
+                            @if ($order->mitra)
+                                <dt class="col-sm-4">Dikerjakan Oleh</dt>
+                                <dd class="col-sm-8 fw-semibold">{{ $order->mitra->user->full_name }}</dd>
+                            @endif
+                        </dl>
+                    </div>
+                </div>
+
+                <div class="modal fade" id="modalBuktiFoto" tabindex="-1" aria-labelledby="modalBuktiFotoLabel" aria-hidden="true">
+                    <div class="modal-dialog modal-lg modal-dialog-centered">
+                        <div class="modal-content" style="border-radius: 18px; overflow: hidden;">
+                            <div class="modal-header">
+                                <h2 class="modal-title fs-6 fw-bold" id="modalBuktiFotoLabel">
+                                    Bukti Foto Pekerjaan &middot; <span class="hc-mono">{{ $order->order_code }}</span>
+                                </h2>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                            </div>
+                            <div class="modal-body text-center p-3" style="background: var(--hc-cream);">
+                                <img src="{{ $photoUrl }}"
+                                    alt="Bukti foto pekerjaan pesanan {{ $order->order_code }}"
+                                    class="img-fluid rounded-3"
+                                    style="max-height: 75vh; object-fit: contain;">
+                                @if ($order->completion_note)
+                                    <p class="mt-3 mb-0 small text-start px-2" style="color: var(--hc-ink);">
+                                        <strong>Catatan Mitra:</strong> {{ $order->completion_note }}
+                                    </p>
+                                @endif
+                            </div>
+                            <div class="modal-footer">
+                                <a href="{{ $photoUrl }}" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm">
+                                    Buka di Tab Baru
+                                </a>
+                                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Tutup</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            @else
+                <div class="text-center py-4 px-3" style="color: var(--hc-muted);">
+                    <div class="d-inline-flex align-items-center justify-content-center rounded-circle mb-2"
+                        style="width: 48px; height: 48px; background: var(--hc-sand); color: var(--hc-muted);">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="3" y="5" width="18" height="14" rx="2" />
+                            <circle cx="9" cy="11" r="2" />
+                            <path d="m21 15-4.5-4.5a2 2 0 0 0-2.8 0L7 17" />
+                        </svg>
+                    </div>
+                    <div class="fw-semibold" style="color: var(--hc-ink);">Mitra belum mengunggah foto bukti pekerjaan.</div>
+                    <div class="small mt-1">Foto laporan hasil kerja dan catatan mitra akan tampil di sini setelah pekerjaan diselesaikan.</div>
+                </div>
+            @endif
         </div>
     </div>
 @endsection

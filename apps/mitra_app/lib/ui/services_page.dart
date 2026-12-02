@@ -6,18 +6,21 @@ import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 
 /// Alur 2 Tahap Pemilihan Katalog Layanan Mitra (CR-20):
-/// - Tahap 1: Tampilkan daftar Katalog Kategori Jasa (Bersih-Bersih Rumah, Pemotongan Rumput, Pemangkasan Pohon).
-/// - Tahap 2: Saat kategori diketuk, arahkan ke halaman pemilihan layanan jasa spesifik di dalam kategori tersebut (maks. 5 total).
+/// - Tahap 1: Tampilkan daftar Katalog Kategori Jasa (ringkasan pilihan aktif per kategori).
+/// - Tahap 2: Saat kategori diketuk, arahkan ke halaman pemilihan layanan jasa spesifik
+///   yang langsung menyimpan pilihan ke backend (maks. 5 total lintas kategori).
 class ServicesPage extends StatefulWidget {
   final bool isOnboarding;
   final VoidCallback? onOnboardingCompleted;
   final int refreshTick;
+  final MitraServicesService? service;
 
   const ServicesPage({
     super.key,
     this.isOnboarding = false,
     this.onOnboardingCompleted,
     this.refreshTick = 0,
+    this.service,
   });
 
   @override
@@ -27,18 +30,18 @@ class ServicesPage extends StatefulWidget {
 class _ServicesPageState extends State<ServicesPage> {
   static const int maxServices = 5;
 
-  final _service = MitraServicesService();
+  late final MitraServicesService _service;
 
   List<MitraServiceItem> _services = [];
   final Set<int> _selectedIds = {};
 
   bool _isLoading = true;
-  bool _isSaving = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    _service = widget.service ?? MitraServicesService();
     _loadServices();
   }
 
@@ -79,56 +82,22 @@ class _ServicesPageState extends State<ServicesPage> {
     }
   }
 
-  Future<void> _saveServices() async {
-    if (widget.isOnboarding && _selectedIds.isEmpty) {
-      _showMessage('Pilih minimal 1 layanan jasa dari katalog kategori di atas.');
-      return;
-    }
-
-    if (_selectedIds.length > maxServices) {
-      _showMessage('Maksimal $maxServices layanan jasa yang dapat dipilih.');
-      return;
-    }
-
-    setState(() => _isSaving = true);
-
-    try {
-      final result = await _service.updateServices(_selectedIds.toList());
-
-      if (!mounted) return;
-
-      setState(() {
-        _services = result;
-        _selectedIds
-          ..clear()
-          ..addAll(
-            result.where((item) => item.selected).map((item) => item.id),
-          );
-      });
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Pilihan katalog jasa berhasil disimpan.')),
+  void _completeOnboarding() {
+    if (_selectedIds.isEmpty) {
+      _showMessage(
+        'Pilih dan simpan minimal 1 layanan jasa dari katalog kategori di atas.',
       );
-
-      if (widget.isOnboarding) {
-        widget.onOnboardingCompleted?.call();
-      }
-    } on ApiException catch (error) {
-      if (!mounted) return;
-      final msg = error.errors.values.expand((e) => e).join('\n');
-      _showMessage(msg.isNotEmpty ? msg : error.message);
-    } catch (_) {
-      if (mounted) _showMessage('Gagal menyimpan pilihan jasa.');
-    } finally {
-      if (mounted) setState(() => _isSaving = false);
+      return;
     }
+
+    widget.onOnboardingCompleted?.call();
   }
 
   Future<void> _openCategoryServices(
     String categoryName,
     List<MitraServiceItem> items,
   ) async {
-    final updatedSelection = await Navigator.push<Set<int>>(
+    final updatedServices = await Navigator.push<List<MitraServiceItem>>(
       context,
       MaterialPageRoute(
         builder: (_) => MitraCategoryServicesPage(
@@ -136,15 +105,21 @@ class _ServicesPageState extends State<ServicesPage> {
           categoryItems: items,
           initialSelectedIds: Set<int>.from(_selectedIds),
           maxServices: maxServices,
+          service: _service,
         ),
       ),
     );
 
-    if (updatedSelection != null && mounted) {
+    if (updatedServices != null && mounted) {
       setState(() {
+        _services = updatedServices;
         _selectedIds
           ..clear()
-          ..addAll(updatedSelection);
+          ..addAll(
+            updatedServices
+                .where((item) => item.selected)
+                .map((item) => item.id),
+          );
       });
     }
   }
@@ -165,22 +140,35 @@ class _ServicesPageState extends State<ServicesPage> {
 
   IconData _categoryIcon(String categoryName) {
     final lower = categoryName.toLowerCase();
-    if (lower.contains('pohon')) return Icons.park_outlined;
-    if (lower.contains('rumput') || lower.contains('taman')) {
+    if (lower.contains('pohon') || lower.contains('tree')) {
+      return Icons.park_outlined;
+    }
+    if (lower.contains('rumput') ||
+        lower.contains('taman') ||
+        lower.contains('lawn')) {
       return Icons.grass_rounded;
     }
-    return Icons.cleaning_services_outlined;
+    if (lower.contains('elektronik') || lower.contains('ac')) {
+      return Icons.electrical_services_outlined;
+    }
+    if (lower.contains('bersih') || lower.contains('cleaning')) {
+      return Icons.cleaning_services_outlined;
+    }
+    return Icons.handyman_outlined;
   }
 
   String _categorySubtitle(String categoryName, int count) {
     final lower = categoryName.toLowerCase();
-    if (lower.contains('pohon')) {
+    if (lower.contains('pohon') || lower.contains('tree')) {
       return 'Pemangkasan dahan, ranting, dan perapian pohon ($count layanan)';
     }
-    if (lower.contains('rumput')) {
+    if (lower.contains('rumput') || lower.contains('lawn')) {
       return 'Pemotongan rumput halaman dan perawatan taman ($count layanan)';
     }
-    return 'Pembersihan ruangan, lantai, dapur, sofa, dan perabot ($count layanan)';
+    if (lower.contains('bersih-bersih') || lower.contains('home cleaning')) {
+      return 'Pembersihan ruangan, lantai, dapur, sofa, dan perabot ($count layanan)';
+    }
+    return 'Pilih layanan yang kamu kuasai di kategori ini ($count layanan)';
   }
 
   @override
@@ -199,7 +187,7 @@ class _ServicesPageState extends State<ServicesPage> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Pilih kategori katalog di bawah untuk memilih layanan jasa yang ingin kamu sediakan (maksimal $maxServices jasa).',
+            'Pilih kategori katalog di bawah untuk memilih dan menyimpan layanan jasa yang ingin kamu sediakan (maksimal $maxServices jasa).',
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
               color: AppColors.textSecondary,
             ),
@@ -256,9 +244,7 @@ class _ServicesPageState extends State<ServicesPage> {
                 margin: const EdgeInsets.only(bottom: 12),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(18),
-                  onTap: _isSaving
-                      ? null
-                      : () => _openCategoryServices(categoryName, items),
+                  onTap: () => _openCategoryServices(categoryName, items),
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: Column(
@@ -394,25 +380,6 @@ class _ServicesPageState extends State<ServicesPage> {
                 ),
               );
             }),
-            const SizedBox(height: 14),
-            ElevatedButton.icon(
-              onPressed: _isSaving ? null : _saveServices,
-              icon: _isSaving
-                  ? const SizedBox(
-                      height: 18,
-                      width: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : const Icon(Icons.check_circle_outline_rounded),
-              label: Text(
-                widget.isOnboarding
-                    ? 'Simpan & Masuk ke Beranda Mitra'
-                    : 'Simpan Pilihan Layanan Jasa',
-              ),
-            ),
           ],
         ],
       ),
@@ -426,6 +393,28 @@ class _ServicesPageState extends State<ServicesPage> {
       backgroundColor: AppColors.canvasCream,
       appBar: AppBar(title: const Text('Langkah 1 · Pilih Katalog Kategori')),
       body: SafeArea(child: content),
+      bottomNavigationBar: _isLoading || _error != null || _services.isEmpty
+          ? null
+          : SafeArea(
+              top: false,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  border: Border(
+                    top: BorderSide(color: AppColors.borderHairline),
+                  ),
+                ),
+                child: SizedBox(
+                  height: 50,
+                  child: ElevatedButton.icon(
+                    onPressed: _completeOnboarding,
+                    icon: const Icon(Icons.arrow_forward_rounded),
+                    label: const Text('Lanjut ke Beranda Mitra'),
+                  ),
+                ),
+              ),
+            ),
     );
   }
 
@@ -443,12 +432,14 @@ class _ServicesPageState extends State<ServicesPage> {
   }
 }
 
-/// Tahap 2: Halaman khusus memilih item layanan jasa di dalam satu Katalog Kategori terpilih.
+/// Tahap 2: Halaman khusus memilih dan menyimpan item layanan jasa di dalam
+/// satu Katalog Kategori terpilih.
 class MitraCategoryServicesPage extends StatefulWidget {
   final String categoryName;
   final List<MitraServiceItem> categoryItems;
   final Set<int> initialSelectedIds;
   final int maxServices;
+  final MitraServicesService? service;
 
   const MitraCategoryServicesPage({
     super.key,
@@ -456,6 +447,7 @@ class MitraCategoryServicesPage extends StatefulWidget {
     required this.categoryItems,
     required this.initialSelectedIds,
     required this.maxServices,
+    this.service,
   });
 
   @override
@@ -464,26 +456,25 @@ class MitraCategoryServicesPage extends StatefulWidget {
 }
 
 class _MitraCategoryServicesPageState extends State<MitraCategoryServicesPage> {
+  late final MitraServicesService _service;
   late final Set<int> _workingSelectedIds;
+  bool _isSaving = false;
 
   @override
   void initState() {
     super.initState();
+    _service = widget.service ?? MitraServicesService();
     _workingSelectedIds = Set<int>.from(widget.initialSelectedIds);
   }
 
   void _toggleItem(MitraServiceItem item, bool? checked) {
+    if (_isSaving) return;
+
     if (checked == true) {
       if (_workingSelectedIds.length >= widget.maxServices) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              content: Text(
-                'Maksimal ${widget.maxServices} layanan jasa per mitra di seluruh kategori.',
-              ),
-            ),
-          );
+        _showMessage(
+          'Maksimal ${widget.maxServices} layanan jasa per mitra di seluruh kategori.',
+        );
         return;
       }
       setState(() => _workingSelectedIds.add(item.id));
@@ -492,110 +483,171 @@ class _MitraCategoryServicesPageState extends State<MitraCategoryServicesPage> {
     }
   }
 
+  Future<void> _saveSelection() async {
+    if (_isSaving) return;
+
+    if (_workingSelectedIds.length > widget.maxServices) {
+      _showMessage(
+        'Maksimal ${widget.maxServices} layanan jasa yang dapat dipilih.',
+      );
+      return;
+    }
+
+    setState(() => _isSaving = true);
+
+    try {
+      final updatedServices = await _service.updateServices(
+        _workingSelectedIds.toList(),
+      );
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Pilihan layanan berhasil disimpan.')),
+        );
+
+      Navigator.pop<List<MitraServiceItem>>(context, updatedServices);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      final detail = error.errors.values.expand((e) => e).join('\n');
+      _showMessage(detail.isNotEmpty ? detail : error.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      _showMessage('Gagal menyimpan pilihan layanan.');
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final selectedInThisCategory = widget.categoryItems
         .where((i) => _workingSelectedIds.contains(i.id))
         .length;
 
-    return Scaffold(
-      backgroundColor: AppColors.canvasCream,
-      appBar: AppBar(
-        title: Text('Pilih Layanan · ${widget.categoryName}'),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: _workingSelectedIds.length >= widget.maxServices
-                  ? AppColors.mintTint
-                  : Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.borderHairline),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      widget.categoryName,
-                      style: Theme.of(context).textTheme.labelLarge,
+    return PopScope(
+      canPop: !_isSaving,
+      child: Scaffold(
+        backgroundColor: AppColors.canvasCream,
+        appBar: AppBar(
+          title: Text('Pilih Layanan · ${widget.categoryName}'),
+        ),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: _workingSelectedIds.length >= widget.maxServices
+                    ? AppColors.mintTint
+                    : Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.borderHairline),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.categoryName,
+                          style: Theme.of(context).textTheme.labelLarge,
+                        ),
+                        Text(
+                          '$selectedInThisCategory dipilih di kategori ini',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
                     ),
-                    Text(
-                      '$selectedInThisCategory dipilih di kategori ini',
+                  ),
+                  const SizedBox(width: 12),
+                  Text(
+                    'Total ${_workingSelectedIds.length} / ${widget.maxServices} jasa',
+                    style: AppTheme.mono(
+                      fontSize: 13,
+                      color: AppColors.forestDeep,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            ...widget.categoryItems.map((item) {
+              final selected = _workingSelectedIds.contains(item.id);
+              final limitReached =
+                  !selected && _workingSelectedIds.length >= widget.maxServices;
+
+              return Card(
+                margin: const EdgeInsets.only(bottom: 10),
+                child: CheckboxListTile(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  value: selected,
+                  onChanged: (_isSaving || limitReached)
+                      ? null
+                      : (val) => _toggleItem(item, val),
+                  activeColor: AppColors.forestDeep,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(
+                    item.serviceName,
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: limitReached
+                          ? AppColors.mutedStone
+                          : AppColors.charcoalSlate,
+                    ),
+                  ),
+                  subtitle: Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      item.description != null &&
+                              item.description!.trim().isNotEmpty
+                          ? '${item.description!} · ± ${item.durationMinutes} mnt'
+                          : 'Estimasi pengerjaan ± ${item.durationMinutes} mnt',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
-                  ],
-                ),
-                Text(
-                  'Total ${_workingSelectedIds.length} / ${widget.maxServices} jasa',
-                  style: AppTheme.mono(
-                    fontSize: 13,
-                    color: AppColors.forestDeep,
                   ),
                 ),
-              ],
+              );
+            }),
+          ],
+        ),
+        bottomNavigationBar: SafeArea(
+          top: false,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              border: Border(top: BorderSide(color: AppColors.borderHairline)),
             ),
-          ),
-          const SizedBox(height: 14),
-          ...widget.categoryItems.map((item) {
-            final selected = _workingSelectedIds.contains(item.id);
-            final limitReached =
-                !selected && _workingSelectedIds.length >= widget.maxServices;
-
-            return Card(
-              margin: const EdgeInsets.only(bottom: 10),
-              child: CheckboxListTile(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                value: selected,
-                onChanged: limitReached
-                    ? null
-                    : (val) => _toggleItem(item, val),
-                activeColor: AppColors.forestDeep,
-                controlAffinity: ListTileControlAffinity.leading,
-                title: Text(
-                  item.serviceName,
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    color: limitReached
-                        ? AppColors.mutedStone
-                        : AppColors.charcoalSlate,
-                  ),
-                ),
-                subtitle: Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(
-                    item.description != null &&
-                            item.description!.trim().isNotEmpty
-                        ? '${item.description!} · ± ${item.durationMinutes} mnt'
-                        : 'Estimasi pengerjaan ± ${item.durationMinutes} mnt',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
+            child: SizedBox(
+              height: 50,
+              child: ElevatedButton.icon(
+                onPressed: _isSaving ? null : _saveSelection,
+                icon: _isSaving
+                    ? const SizedBox(
+                        height: 18,
+                        width: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.forestDeep,
+                        ),
+                      )
+                    : const Icon(Icons.check_circle_outline_rounded),
+                label: Text(
+                  _isSaving ? 'Menyimpan...' : 'Simpan Pilihan Layanan',
                 ),
               ),
-            );
-          }),
-        ],
-      ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            border: Border(top: BorderSide(color: AppColors.borderHairline)),
-          ),
-          child: SizedBox(
-            height: 50,
-            child: ElevatedButton.icon(
-              onPressed: () => Navigator.pop(context, _workingSelectedIds),
-              icon: const Icon(Icons.check_rounded),
-              label: const Text('Selesai Pilih di Kategori Ini'),
             ),
           ),
         ),

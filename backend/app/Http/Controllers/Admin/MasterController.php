@@ -9,8 +9,8 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
-// Pola yang sama untuk semua CRUD data master (A-2, A-3): daftar, tambah, ubah, Aktifkan/Nonaktifkan.
-// TIDAK ada hapus: master yang pernah dipakai transaksi dinonaktifkan, bukan dihapus (B-12).
+// Pola yang sama untuk semua CRUD data master (A-2, A-3): daftar, tambah, ubah, Aktifkan/Nonaktifkan, dan Hapus aman.
+// Master yang sudah dipakai transaksi tidak boleh dihapus (B-12): controller turunan memblokir hapus & arahkan ke Nonaktifkan.
 // Controller turunan hanya mendeskripsikan kolom tabel, isi form, dan aturan validasinya.
 abstract class MasterController extends Controller
 {
@@ -29,7 +29,7 @@ abstract class MasterController extends Controller
     // Isi satu baris tabel, urutannya sama dengan headers()
     abstract protected function cells(Model $row): array;
 
-    // Isian form: [name, label, type (text|textarea|number|select), required?, options?, step?, help?]
+    // Isian form: [name, label, type (text|textarea|number|select|image), required?, options?, step?, help?]
     abstract protected function fields(): array;
 
     abstract protected function rules(Request $request, ?int $id): array;
@@ -37,6 +37,17 @@ abstract class MasterController extends Controller
     protected function query(): Builder
     {
         return ($this->modelClass())::query();
+    }
+
+    // Override bila form perlu menampilkan informasi kontekstual dari $row (mis. preview foto saat ini)
+    protected function formFields(?Model $row): array
+    {
+        return $this->fields();
+    }
+
+    protected function hasFileUpload(): bool
+    {
+        return false;
     }
 
     // Pesan khusus per field, digabung dengan pesan umum di bawah
@@ -105,7 +116,7 @@ abstract class MasterController extends Controller
             ->with('success', "Data {$this->title()} berhasil diperbarui.");
     }
 
-    // Pengganti hapus: balik status aktif <-> nonaktif
+    // Balik status aktif <-> nonaktif (A-3)
     public function toggle(int $id): RedirectResponse
     {
         $row = ($this->modelClass())::findOrFail($id);
@@ -117,18 +128,19 @@ abstract class MasterController extends Controller
             ->with('success', "Data {$this->title()} berhasil {$kata}.");
     }
 
-    private function formView(?Model $row): View
+    protected function formView(?Model $row): View
     {
         return view('admin.master.form', [
             'title' => $this->title(),
             'routeBase' => $this->routeBase(),
-            'fields' => $this->fields(),
+            'fields' => $this->formFields($row),
+            'hasUpload' => $this->hasFileUpload(),
             'row' => $row,
         ]);
     }
 
     // Nama field di pesan error memakai label di form
-    private function attributeNames(): array
+    protected function attributeNames(): array
     {
         $hasil = [];
         foreach ($this->fields() as $f) {
@@ -138,13 +150,16 @@ abstract class MasterController extends Controller
         return $hasil;
     }
 
-    private function allMessages(): array
+    protected function allMessages(): array
     {
         return array_merge([
             'required' => ':attribute wajib diisi.',
             'string' => ':attribute harus berupa teks.',
             'integer' => ':attribute harus berupa angka bulat.',
             'numeric' => ':attribute harus berupa angka.',
+            'image' => ':attribute harus berupa berkas gambar.',
+            'mimes' => ':attribute harus berformat: :values.',
+            'max.file' => 'Ukuran :attribute maksimal :max KB.',
             'max.string' => ':attribute maksimal :max karakter.',
             'max.numeric' => ':attribute maksimal :max.',
             'min.numeric' => ':attribute minimal :min.',
