@@ -5,7 +5,9 @@ namespace Tests\Feature\Auth;
 use App\Models\MitraProfile;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 // Tes catch-up B-13 untuk P1: register, login, logout, me.
@@ -29,6 +31,16 @@ class AuthTest extends TestCase
         ], $override);
     }
 
+    private function fakePhoto(string $name = 'wajah-mitra.png'): UploadedFile
+    {
+        // 1x1 pixel PNG valid agar lolos validasi image|mimes tanpa bergantung ekstensi GD.
+        $png = base64_decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+        );
+
+        return UploadedFile::fake()->createWithContent($name, $png);
+    }
+
     private function dataMitra(array $override = []): array
     {
         return array_merge([
@@ -37,6 +49,7 @@ class AuthTest extends TestCase
             'password' => 'rahasia123',
             'password_confirmation' => 'rahasia123',
             'service_area' => 'Bekasi dan Jakarta Timur',
+            'profile_photo' => $this->fakePhoto(),
         ], $override);
     }
 
@@ -67,12 +80,22 @@ class AuthTest extends TestCase
 
     public function test_register_mitra_membuat_profil_dan_mengikuti_auto_approve(): void
     {
+        Storage::fake('public');
         config(['marketplace.mitra_auto_approve' => true]);
 
-        $res = $this->postJson('/api/auth/register/mitra', $this->dataMitra())
+        // Tanpa foto profil wajah -> 422 wajib unggah foto
+        $tanpaFoto = $this->dataMitra();
+        unset($tanpaFoto['profile_photo']);
+        $this->postJson('/api/auth/register/mitra', $tanpaFoto)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['profile_photo']);
+
+        $res = $this->post('/api/auth/register/mitra', $this->dataMitra(), ['Accept' => 'application/json'])
             ->assertStatus(201)
             ->assertJsonPath('data.user.role', 'mitra')
-            ->assertJsonPath('data.user.verification_status', 'approved');
+            ->assertJsonPath('data.user.verification_status', 'approved')
+            ->assertJsonPath('data.user.average_rating', null)
+            ->assertJsonPath('data.user.total_reviews', 0);
 
         $profil = MitraProfile::firstOrFail();
         $user = User::where('phone', '081300000011')->firstOrFail();
@@ -81,11 +104,14 @@ class AuthTest extends TestCase
         $this->assertEquals($profil->id, $res->json('data.mitra_id'));
         $this->assertEquals($profil->id, $res->json('data.user.mitra_id'));
         $this->assertEquals($user->id, $profil->user_id);
+        $this->assertNotNull($profil->profile_photo_path);
+        $this->assertNotEmpty($res->json('data.user.photo_url'));
+        Storage::disk('public')->assertExists($profil->profile_photo_path);
 
         // D-15: auto approve dimatikan -> mitra baru berstatus pending
         config(['marketplace.mitra_auto_approve' => false]);
 
-        $this->postJson('/api/auth/register/mitra', $this->dataMitra(['phone' => '081300000012']))
+        $this->post('/api/auth/register/mitra', $this->dataMitra(['phone' => '081300000012']), ['Accept' => 'application/json'])
             ->assertStatus(201)
             ->assertJsonPath('data.user.verification_status', 'pending');
     }
@@ -101,7 +127,8 @@ class AuthTest extends TestCase
         ]))->assertStatus(422)->assertJsonValidationErrors(['phone']);
 
         // Satu telepon = satu akun, lintas role
-        $this->postJson('/api/auth/register/mitra', $this->dataMitra(['phone' => '081300000001']))
+        Storage::fake('public');
+        $this->post('/api/auth/register/mitra', $this->dataMitra(['phone' => '081300000001']), ['Accept' => 'application/json'])
             ->assertStatus(422)
             ->assertJsonValidationErrors(['phone']);
 
@@ -128,8 +155,9 @@ class AuthTest extends TestCase
 
     public function test_login_berhasil_dengan_plus62_dan_mitra_mendapat_mitra_id(): void
     {
+        Storage::fake('public');
         $this->postJson('/api/auth/register/customer', $this->dataCustomer())->assertStatus(201);
-        $regMitra = $this->postJson('/api/auth/register/mitra', $this->dataMitra())->assertStatus(201);
+        $regMitra = $this->post('/api/auth/register/mitra', $this->dataMitra(), ['Accept' => 'application/json'])->assertStatus(201);
 
         $this->postJson('/api/auth/login', ['phone' => '+6281300000001', 'password' => 'rahasia123'])
             ->assertOk()

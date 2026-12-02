@@ -39,7 +39,7 @@ Jangan mengubah ekspektasi kontrak atau menurunkan kualitas test hanya untuk mem
 | Method | Path                      | Akses  | Isi utama                                                                                                                  |
 | ------ | ------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------- |
 | POST   | `/auth/register/customer` | publik | `full_name`, `phone`, `password`, `password_confirmation`, `address` (`label` [`Rumah`\|`Apartemen`], `province`, `city`, `full_address`, `postal_code?`, `address_notes?`) |
-| POST   | `/auth/register/mitra`    | publik | `full_name`, `phone`, `password`, `password_confirmation`, `service_area`, `bio?`                                                                                           |
+| POST   | `/auth/register/mitra`    | publik | `multipart/form-data`: `full_name`, `phone`, `password`, `password_confirmation`, `service_area`, `profile_photo` (**wajib**, foto wajah `jpg/jpeg/png/webp` maks 5 MB, CR-33), `bio?` |
 | POST   | `/auth/login`             | publik | `phone`, `password` → `token`, `user`, `mitra_id?`                                                                                                                          |
 | POST   | `/auth/logout`            | login  |                                                                                                                                                                             |
 | GET    | `/auth/me`                | login  | profil + `primary_address` (customer) + `mitra_id` (mitra)                                                                                                                  |
@@ -50,12 +50,13 @@ Catatan: register mitra membuat `users` + `mitra_profiles` + jadwal ketersediaan
 
 | Method | Path                                 | Isi utama                                                                                                          |
 | ------ | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| GET    | `/service-categories`                | kategori aktif                                                                                                     |
+| GET    | `/service-categories`                | kategori aktif (termasuk `image_url` opsional, CR-29)                                                              |
+| GET    | `/service-categories/{id}/photo`     | berkas gambar foto kategori publik (header CORS + `Cache-Control`, CR-29)                                          |
 | GET    | `/services?category_id=`             | jasa aktif                                                                                                         |
 | GET    | `/services/{id}`                     | detail jasa + `addons[]` aktif + `prices[]` (per `property_size`, dikelompokkan per `property_type`)               |
 | GET    | `/property-types`                    | jenis properti aktif + `sizes[]`                                                                                   |
 | GET    | `/slots?service_id=&date=YYYY-MM-DD` | daftar slot hari itu: `start`, `end`, `available` (ada ≥ 1 mitra eligible yang bebas)                              |
-| POST   | `/orders/quote`                      | `service_id`, `property_size_id`, `addons[{service_addon_id, quantity}]` → rincian harga (tidak menyimpan apa pun) |
+| POST   | `/orders/quote`                      | `service_id` (atau `service_ids[]` berisi 1–3 ID jasa unik, CR-34), `property_size_id`, `addons[{service_addon_id, quantity}]` → rincian harga + `services[]` (tidak menyimpan apa pun) |
 
 ## 4. Pesanan, pembayaran, guest
 
@@ -66,13 +67,14 @@ Akses pesanan: **login** (pemilik) atau **guest** dengan `order_code` + `phone` 
 | GET    | `/customer/addresses`                     | login customer     | daftar buku alamat customer (`Utama` lebih dulu, CR-22)                                                                                                                                               |
 | POST   | `/customer/addresses`                     | login customer     | tambah alamat baru (`label`, `province`, `city`, `full_address`, `address_notes?`, `is_primary?`)                                                                                                     |
 | PUT    | `/customer/addresses/{id}`                | login customer     | ubah alamat milik customer / jadikan alamat utama (`is_primary`)                                                                                                                                      |
-| POST   | `/orders`                                 | guest/login        | `service_id`, `property_size_id`, `addons[]`, `scheduled_at` (jam fleksibel dalam operasional 08:00–20:00 WIB, CR-23), `customer_name`, `customer_phone`, `service_address`, `address_notes?`, `customer_note?`, `customer_address_id?` → order + `order_code` |
+| POST   | `/orders`                                 | guest/login        | `service_id` (atau `service_ids[]` 1–3 ID jasa unik, CR-34), `property_size_id`, `addons[]`, `scheduled_at` (jam fleksibel dalam operasional 08:00–20:00 WIB, CR-23), `customer_name`, `customer_phone`, `service_address`, `address_notes?`, `customer_note?`, `customer_address_id?` → order + `order_code` |
 | POST   | `/orders/track`                           | guest              | `order_code`, `phone` → order                                                                                                                                                                         |
 | GET    | `/orders/{order_code}`                    | login (pemilik)    | order                                                                                                                                                                                                 |
 | GET    | `/customer/orders`                        | login customer     | riwayat (paginasi)                                                                                                                                                                                    |
 | GET    | `/orders/{order_code}/status-history`     | pemilik/guest      | riwayat status                                                                                                                                                                                        |
 | POST   | `/orders/{order_code}/cancel`             | pemilik/guest      | `reason?`                                                                                                                                                                                             |
 | POST   | `/orders/{order_code}/confirm-completion` | pemilik/guest      | hanya dari `mitra_completed`                                                                                                                                                                          |
+| POST   | `/orders/{order_code}/rating`             | pemilik/guest      | beri rating bintang `1..5` + `review?` untuk mitra; hanya saat `completed` & 1x per order (409 jika ganda, CR-32)                                                                                      |
 | POST   | `/orders/{order_code}/payments`           | pemilik/guest      | membuat transaksi Snap → `snap_token`, `redirect_url`, `expired_at`. Hanya dari `waiting_payment`                                                                                                     |
 | GET    | `/orders/{order_code}/payment`            | pemilik/guest      | status bayar terbaru. Jika `pending`, backend boleh menanyakan Midtrans Status API                                                                                                                    |
 | POST   | `/webhooks/midtrans`                      | publik + signature | notifikasi Midtrans (lihat §7)                                                                                                                                                                        |
@@ -86,7 +88,10 @@ Guest: `order_code` + `phone` dikirim di setiap request (stateless), dengan thro
   "order_code": "JR-7K2M9QXD",
   "order_status": "waiting_payment",
   "tracking_stage": "waiting",
-  "service": { "id": 1, "service_name": "Home Cleaning" },
+  "service": { "id": 1, "service_name": "Bersih Rumah Menyeluruh, Menyapu & Mengepel Lantai" },
+  "services": [
+    { "service_id": 1, "service_name": "Bersih Rumah Menyeluruh", "price": 150000, "duration_minutes": 120 }
+  ],
   "property_size": { "id": 2, "size_name": "Rumah Sedang" },
   "scheduled_at": "2026-11-20T10:00:00+07:00",
   "duration_minutes": 120,
@@ -124,11 +129,13 @@ Guest: `order_code` + `phone` dikirim di setiap request (stateless), dengan thro
 
 | Method    | Path                                | Isi utama                                                                     |
 | --------- | ----------------------------------- | ----------------------------------------------------------------------------- |
-| GET / PUT | `/mitra/profile`                    | `bio`, `service_area`, `is_available`                                         |
+| GET / PUT | `/mitra/profile`                    | `bio`, `service_area`, `is_available`, plus `photo_url`, `average_rating`, `total_reviews` (CR-32/CR-33)      |
+| POST      | `/mitra/profile/photo`              | unggah/perbarui foto profil wajah mitra (`multipart/form-data` field `profile_photo`, CR-33)                  |
+| GET       | `/mitra/{mitra_id}/photo`           | (publik) sajian berkas foto profil mitra bebas CORS (`Cache-Control`, CR-33)                                  |
 | GET       | `/mitra/services`                   | semua jasa katalog aktif + `category_name` + flag `selected`                  |
 | PUT       | `/mitra/services`                   | `service_ids[]` (maks 5 jasa per mitra, CR-20; yang dilepas jadi `inactive`)  |
 | GET / PUT | `/mitra/availabilities`             | daftar `day_of_week` (0=Minggu), `start_time`, `end_time`, `is_active`        |
-| GET       | `/mitra/offers`                     | penawaran berstatus `offered` (tanpa telepon/alamat lengkap, DECISIONS D-12)  |
+| GET       | `/mitra/offers`                     | penawaran berstatus `offered` (+ `services[]` untuk multi-jasa CR-34; tanpa telepon/alamat lengkap D-12; memicu handoff aman bila order tertahan di akun demo offline CR-35) |
 | POST      | `/mitra/offers/{attempt_id}/accept` | 409 jika sudah diambil/kedaluwarsa/bentrok                                    |
 | POST      | `/mitra/offers/{attempt_id}/reject` |                                                                               |
 | GET       | `/mitra/orders?status=`             | pesanan yang ditugaskan (paginasi)                                            |
@@ -191,7 +198,7 @@ Jadwal mitra dianggap terpakai sejak `waiting_payment` sampai `completed`/`cance
 
 ## 8. Admin (Laravel Blade, bukan API)
 
-Rute web di bawah `/admin` (guard `web`): `login`, `dashboard`, dan resource `users`, `mitra`, `service-categories`, `services`, `property-types`, `property-sizes`, `service-prices`, `service-addons`, `orders`, `payments`. Hanya lihat/ubah; master yang terpakai dinonaktifkan, bukan dihapus.
+Rute web di bawah `/admin` (guard `web`): `login`, `dashboard` (+ `GET /admin/dashboard/export` untuk unduh Excel `.xlsx`), dan pengelolaan `users`, `mitra`, `service-categories` (termasuk upload foto kategori), `services` (termasuk penentuan harga per ukuran properti inline), `property-types`, `property-sizes`, `orders` (+ `GET /admin/orders/{id}/report-photo` untuk foto bukti kerja mitra), serta `payments` (CR-30). Menu `Harga Jasa` dan `Add-on` dilepas dari sidebar Admin. Fitur `DELETE` tersedia namun tetap patuh B-12: data master/akun yang sudah terpakai transaksi atau masih punya relasi anak ditolak dengan pesan error dan diarahkan memakai tombol `Nonaktifkan`.
 
 ## 9. Command terjadwal
 
@@ -255,7 +262,7 @@ Error bisnis (401, 403, 404, 409, 422 dari service) hanya punya `success` dan `m
 
 ### 10.3 Katalog
 
-`GET /service-categories` → `data: [ { "id": 1, "category_name": "Kebersihan Rumah", "description": "..." } ]`
+`GET /service-categories` → `data: [ { "id": 1, "category_name": "Bersih-Bersih Rumah", "description": "...", "image_url": "http://127.0.0.1:8000/api/service-categories/1/photo?v=..." } ]` (`image_url` bernilai `null` jika kategori belum memiliki foto, CR-29).
 
 `GET /services/{id}` → 200
 

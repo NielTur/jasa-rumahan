@@ -47,4 +47,16 @@ class UserController extends Controller
         return back(302, [], route('admin.users.index'))
             ->with('success', "Akun {$user->full_name} berhasil {$kata}.");
     }
+
+    public function destroy(int $id): RedirectResponse
+    {
+        try {
+            $user = $this->accounts->deleteUser($id);
+        } catch (ApiException $e) {
+            return back(302, [], route('admin.users.index'))->with('error', $e->getMessage());
+        }
+
+        return back(302, [], route('admin.users.index'))
+            ->with('success', "Akun {$user->full_name} berhasil dihapus.");
+    }
 }

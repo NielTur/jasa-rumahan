@@ -688,3 +688,228 @@ body {
     box-shadow: 0 8px 18px rgba(27, 67, 50, 0.22);
     margin-bottom: 1.15rem;
 }
+
+/* ---------- KPI Subtitle & Money Variant ---------- */
+.hc-kpi-sub {
+    font-size: 0.76rem;
+    font-weight: 500;
+    color: var(--hc-muted);
+    margin-top: 0.35rem;
+}
+
+.hc-kpi-value-money {
+    font-size: 1.38rem;
+}
+
+/* ---------- Category Thumbnails & Image Upload ---------- */
+.hc-thumb-64 {
+    width: 64px;
+    height: 48px;
+    object-fit: cover;
+    border-radius: 10px;
+    border: 1px solid var(--hc-border);
+    display: block;
+    background: var(--hc-sand);
+}
+
+.hc-thumb-placeholder {
+    width: 64px;
+    height: 48px;
+    border-radius: 10px;
+    border: 1px dashed #D3CBBF;
+    background: var(--hc-cream);
+    color: var(--hc-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.hc-upload-preview-wrap {
+    display: flex;
+    align-items: center;
+}
+
+.hc-upload-preview {
+    width: 192px;
+    height: 128px;
+    object-fit: cover;
+    border-radius: 14px;
+    border: 1px solid var(--hc-border);
+    background: var(--hc-sand);
+}
+
+.hc-upload-placeholder {
+    width: 192px;
+    height: 128px;
+    border-radius: 14px;
+    border: 1.5px dashed #CFC6B8;
+    background: var(--hc-cream);
+    color: var(--hc-muted);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+}
+
+/* ---------- Inline Service Prices Group ---------- */
+.hc-price-group {
+    background: var(--hc-cream);
+    border: 1px solid var(--hc-border);
+    border-radius: 14px;
+    padding: 0.9rem 1rem;
+}
+
+.hc-price-group-title {
+    font-size: 0.78rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--hc-forest);
+    margin-bottom: 0.65rem;
+}
+
+/* ---------- Offline Dashboard Charts & Tooltip ---------- */
+.hc-chart-wrap {
+    position: relative;
+    width: 100%;
+}
+
+.hc-chart-wrap canvas {
+    display: block;
+    width: 100%;
+}
+
+.hc-chart-tooltip {
+    position: absolute;
+    pointer-events: none;
+    z-index: 20;
+    min-width: 148px;
+    background: rgba(27, 67, 50, 0.96);
+    color: #FFFFFF;
+    border-radius: 12px;
+    padding: 0.55rem 0.75rem;
+    font-size: 0.76rem;
+    box-shadow: 0 10px 24px rgba(26, 46, 38, 0.24);
+    opacity: 0;
+    transform: translateY(4px);
+    transition: opacity 0.12s ease, transform 0.12s ease;
+}
+
+.hc-chart-tooltip.is-visible {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+.hc-tt-title {
+    font-weight: 700;
+    color: var(--hc-mint);
+    margin-bottom: 0.25rem;
+}
+
+.hc-tt-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.85rem;
+    line-height: 1.45;
+}
+
+.hc-legend-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+
+.hc-legend-item {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.35rem 0.55rem;
+    border-radius: 10px;
+    font-size: 0.82rem;
+    cursor: default;
+    transition: background-color 0.12s ease;
+}
+
+.hc-legend-item:hover,
+.hc-legend-item.is-active {
+    background: var(--hc-mint-soft);
+}
+
+.hc-legend-swatch {
+    width: 11px;
+    height: 11px;
+    border-radius: 4px;
+    flex-shrink: 0;
+}
+
+.hc-legend-name {
+    font-weight: 600;
+    color: var(--hc-ink);
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.hc-legend-val {
+    font-weight: 700;
+    color: var(--hc-forest);
+    font-size: 0.79rem;
+    white-space: nowrap;
+}
+
+.hc-legend-pct {
+    color: var(--hc-muted);
+    font-weight: 500;
+}
+
+/* ---------- Mitra Avatar & Rating Pill ---------- */
+.hc-mitra-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 1.5px solid var(--hc-border);
+    background: var(--hc-sand);
+    flex-shrink: 0;
+}
+
+.hc-mitra-avatar-fallback {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--hc-mint);
+    color: var(--hc-forest);
+    font-size: 0.74rem;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.hc-rating-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    background: #FFFBEB;
+    border: 1px solid #FDE68A;
+    color: #92400E;
+    padding: 0.22rem 0.58rem;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+.hc-rating-star {
+    color: #F59E0B;
+    font-size: 0.88rem;
+    line-height: 1;
+}
+
+.hc-rating-count {
+    color: #B45309;
+    font-weight: 500;
+}

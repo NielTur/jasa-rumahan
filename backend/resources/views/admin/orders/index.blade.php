@@ -58,7 +58,7 @@
                                 <div class="fw-semibold">{{ $o->customer_name }}</div>
                                 <div class="hc-mono small" style="color: var(--hc-muted);">{{ $o->customer_phone }}</div>
                             </td>
-                            <td class="fw-medium">{{ $o->service->service_name }}</td>
+                            <td class="fw-medium">{{ $o->displayServiceName() }}</td>
                             <td class="hc-mono small">{{ $o->scheduled_at->format('d/m/Y H:i') }}</td>
                             <td>{{ $o->mitra?->user->full_name ?? '-' }}</td>
                             <td class="text-end hc-mono fw-bold" style="color: var(--hc-forest);">

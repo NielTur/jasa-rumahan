@@ -24,6 +24,32 @@ class CustomerOrderActionService {
     return _sendAction('/orders/$orderCode/confirm-completion', data);
   }
 
+  /// Mengirim rating bintang (1..5) dan ulasan opsional untuk mitra pada pesanan selesai.
+  Future<Map<String, dynamic>> submitRating(
+    String orderCode, {
+    required int rating,
+    String? review,
+    String? phone,
+  }) async {
+    final token = await UserInfo.getToken();
+    final data = <String, dynamic>{'rating': rating};
+
+    // Guest mengirimkan nomor HP (eksplisit atau dari riwayat lokal) untuk verifikasi akses.
+    if (token == null || token.isEmpty) {
+      if (phone != null && phone.trim().isNotEmpty) {
+        data['phone'] = phone.trim();
+      } else {
+        data.addAll(await _guestIdentity(orderCode));
+      }
+    }
+
+    if (review != null && review.trim().isNotEmpty) {
+      data['review'] = review.trim();
+    }
+
+    return _sendAction('/orders/$orderCode/rating', data);
+  }
+
   /// Guest mencari nomor HP berdasarkan kode pesanan yang dipilih.
   Future<Map<String, dynamic>> _guestIdentity(String orderCode) async {
     final token = await UserInfo.getToken();

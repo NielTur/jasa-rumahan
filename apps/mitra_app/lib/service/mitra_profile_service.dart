@@ -9,6 +9,9 @@ class MitraProfile {
   final String? serviceArea;
   final String? verificationStatus;
   final bool isAvailable;
+  final String? photoUrl;
+  final double? averageRating;
+  final int totalReviews;
 
   const MitraProfile({
     required this.userId,
@@ -19,12 +22,18 @@ class MitraProfile {
     this.serviceArea,
     this.verificationStatus,
     required this.isAvailable,
+    this.photoUrl,
+    this.averageRating,
+    this.totalReviews = 0,
   });
 
   factory MitraProfile.fromJson(Map<String, dynamic> json) {
     final map = json['data'] is Map
         ? Map<String, dynamic>.from(json['data'] as Map)
         : json;
+    final rawPhoto = map['photo_url']?.toString().trim();
+    final rawRating = map['average_rating'];
+    final rawReviews = map['total_reviews'];
 
     return MitraProfile(
       userId: map['user_id'] is num
@@ -39,6 +48,13 @@ class MitraProfile {
       serviceArea: map['service_area']?.toString(),
       verificationStatus: map['verification_status']?.toString(),
       isAvailable: map['is_available'] == true,
+      photoUrl: (rawPhoto != null && rawPhoto.isNotEmpty) ? rawPhoto : null,
+      averageRating: rawRating is num
+          ? rawRating.toDouble()
+          : double.tryParse('${rawRating ?? ''}'),
+      totalReviews: rawReviews is num
+          ? rawReviews.toInt()
+          : int.tryParse('${rawReviews ?? ''}') ?? 0,
     );
   }
 }
@@ -116,6 +132,29 @@ class MitraProfileService {
     if (response.data is! Map) {
       throw const ApiException(
         message: 'Format respons profil Mitra tidak sesuai.',
+      );
+    }
+
+    return MitraProfile.fromJson(
+      Map<String, dynamic>.from(response.data as Map),
+    );
+  }
+
+  /// Unggah atau perbarui foto profil Mitra (multipart field `profile_photo`).
+  Future<MitraProfile> uploadProfilePhoto({
+    required List<int> fileBytes,
+    required String fileName,
+  }) async {
+    final response = await _apiClient.postMultipart(
+      '/mitra/profile/photo',
+      fileBytes: fileBytes,
+      fileName: fileName,
+      fileField: 'profile_photo',
+    );
+
+    if (response.data is! Map) {
+      throw const ApiException(
+        message: 'Format respons foto profil Mitra tidak sesuai.',
       );
     }
 

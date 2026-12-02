@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Services\RatingService;
 use App\Support\OrderStatus;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -11,9 +12,27 @@ class OrderResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
-        $this->resource->loadMissing(['service', 'propertySize', 'addons', 'mitra.user', 'payments']);
+        $this->resource->loadMissing(['service', 'orderServices', 'propertySize', 'addons', 'mitra.user', 'payments', 'rating']);
 
         $payment = $this->payments->sortByDesc('id')->first();
+        $mitraRating = $this->mitra
+            ? app(RatingService::class)->summaryForMitra($this->mitra->id)
+            : null;
+        $orderRating = $this->rating;
+
+        $serviceLines = $this->orderServices->isNotEmpty()
+            ? $this->orderServices->map(fn($line) => [
+                'service_id' => (int) $line->service_id,
+                'service_name' => $line->service_name,
+                'price' => (int) $line->service_price,
+                'duration_minutes' => (int) $line->duration_minutes,
+            ])->values()->all()
+            : [[
+                'service_id' => (int) $this->service_id,
+                'service_name' => $this->service->service_name,
+                'price' => (int) $this->service_price,
+                'duration_minutes' => (int) ($this->duration_minutes ?? 120),
+            ]];
 
         return [
             'order_code' => $this->order_code,
@@ -21,8 +40,9 @@ class OrderResource extends JsonResource
             'tracking_stage' => OrderStatus::trackingStage($this->order_status),
             'service' => [
                 'id' => $this->service_id,
-                'service_name' => $this->service->service_name,
+                'service_name' => $this->displayServiceName(),
             ],
+            'services' => $serviceLines,
             'property_size' => [
                 'id' => $this->property_size_id,
                 'size_name' => $this->propertySize->size_name,
@@ -47,11 +67,14 @@ class OrderResource extends JsonResource
                 'quantity' => $a->quantity,
                 'subtotal' => $a->subtotal,
             ])->values()->all(),
-            // Telepon mitra tampil setelah mitra ditetapkan (kontrak 4)
+            // Telepon, foto profil, dan rating bintang mitra tampil setelah mitra ditetapkan (kontrak 4)
             'mitra' => $this->mitra ? [
                 'mitra_id' => $this->mitra->id,
                 'full_name' => $this->mitra->user->full_name,
                 'phone' => $this->mitra->user->phone,
+                'photo_url' => $this->mitra->photoUrl($request),
+                'average_rating' => $mitraRating['average_rating'],
+                'total_reviews' => $mitraRating['total_reviews'],
             ] : null,
             'payment' => $payment ? [
                 'payment_status' => $payment->payment_status,
@@ -64,6 +87,15 @@ class OrderResource extends JsonResource
                 'photo_url' => self::reportPhotoUrl($request, $this->order_code, $this->completion_photo_path),
                 'note' => $this->completion_note,
             ] : null,
+            // Rating & ulasan customer untuk pesanan yang sudah selesai
+            'rating' => $orderRating ? [
+                'rating' => (int) $orderRating->rating,
+                'review' => $orderRating->review,
+                'created_at' => $orderRating->created_at->toIso8601String(),
+            ] : null,
+            'can_rate' => $this->order_status === OrderStatus::COMPLETED
+                && $this->mitra_id !== null
+                && $orderRating === null,
             'created_at' => $this->created_at->toIso8601String(),
         ];
     }

@@ -22,7 +22,7 @@ class AdminOrderService
 
     public function orders(?string $status, ?string $q, int $perPage): LengthAwarePaginator
     {
-        return Order::with(['service', 'mitra.user'])
+        return Order::with(['service', 'orderServices', 'mitra.user'])
             ->when($status, fn($x, $v) => $x->where('order_status', $v))
             ->when($q, fn($x, $v) => $x->where(
                 fn($w) => $w->where('order_code', 'like', "%{$v}%")
@@ -41,6 +41,7 @@ class AdminOrderService
 
         return $order->load([
             'service',
+            'orderServices',
             'propertySize',
             'addons',
             'mitra.user',

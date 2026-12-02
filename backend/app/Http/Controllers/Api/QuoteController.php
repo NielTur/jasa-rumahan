@@ -17,10 +17,13 @@ class QuoteController extends Controller
 
     public function store(QuoteRequest $request): JsonResponse
     {
+        $serviceIds = $request->input('service_ids', []);
+
         $result = $this->pricing->quote(
             $request->integer('service_id'),
             $request->integer('property_size_id'),
-            $request->input('addons', [])
+            $request->input('addons', []),
+            is_array($serviceIds) ? $serviceIds : []
         );
 
         return ApiResponse::success($result, 'Rincian harga berhasil dihitung.');

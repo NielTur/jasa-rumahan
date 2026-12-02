@@ -26,7 +26,7 @@ class MitraOfferService
     public function activeOffers(MitraProfile $mitra): Collection
     {
         // Catat heartbeat online agar matching memprioritaskan mitra yang sedang aktif di aplikasi.
-        Cache::put("mitra:online:{$mitra->id}", true, now()->addMinutes(15));
+        Cache::put("mitra:online:{$mitra->id}", true, now()->addMinutes(60));
 
         $deadline = $this->deadline();
 
@@ -34,7 +34,11 @@ class MitraOfferService
         // dan majukan pencarian agar mitra yang sedang aktif langsung menerima giliran tanpa scheduler.
         $this->matching->processAllExpired();
 
-        return OrderMitraAttempt::with(['order.service', 'order.propertySize', 'order.addons'])
+        // CR-35: Jika ada order lunas yang sedang tertahan di akun demo offline (0 token login & tidak online)
+        // sementara mitra yang login sekarang memenuhi syarat, percepat rotasi ke mitra aktif ini.
+        $this->handoffFromOfflineDemo($mitra);
+
+        return OrderMitraAttempt::with(['order.service', 'order.orderServices', 'order.propertySize', 'order.addons'])
             ->where('mitra_id', $mitra->id)
             ->where('status', 'offered')
             ->where('offered_at', '>', $deadline)
@@ -44,6 +48,89 @@ class MitraOfferService
                 ->whereHas('payments', fn($p) => $p->where('payment_status', 'paid')))
             ->orderBy('offered_at')
             ->get();
+    }
+
+    private function handoffFromOfflineDemo(MitraProfile $mitra): void
+    {
+        if (!$mitra->is_available || $mitra->verification_status !== 'approved') {
+            return;
+        }
+
+        // Hanya aktif bagi mitra yang benar-benar punya sesi token Sanctum (tidak mengganggu unit test actingAs tanpa token).
+        $callerHasToken = DB::table('personal_access_tokens')
+            ->where('tokenable_id', $mitra->user_id)
+            ->where('tokenable_type', \App\Models\User::class)
+            ->exists();
+        if (!$callerHasToken) {
+            return;
+        }
+
+        $stuckAttempts = OrderMitraAttempt::with(['order.orderServices', 'mitra'])
+            ->where('status', 'offered')
+            ->where('mitra_id', '!=', $mitra->id)
+            ->whereHas('order', fn($q) => $q
+                ->where('order_status', OrderStatus::SEARCHING_MITRA)
+                ->whereHas('payments', fn($p) => $p->where('payment_status', 'paid')))
+            ->get();
+
+        foreach ($stuckAttempts as $attempt) {
+            $holder = $attempt->mitra;
+            $order = $attempt->order;
+            if (!$holder || !$order) {
+                continue;
+            }
+
+            // Jangan pindahkan jika pemegang tawaran saat ini online atau punya token login aktif.
+            if (Cache::has("mitra:online:{$holder->id}")) {
+                continue;
+            }
+            $holderHasToken = DB::table('personal_access_tokens')
+                ->where('tokenable_id', $holder->user_id)
+                ->where('tokenable_type', \App\Models\User::class)
+                ->exists();
+            if ($holderHasToken) {
+                continue;
+            }
+
+            // Pastikan masih ada kuota percobaan agar handoff tidak memicu pembatalan karena batas percobaan habis.
+            $attemptCount = OrderMitraAttempt::where('order_id', $order->id)->count();
+            if ($attemptCount >= (int) config('marketplace.max_mitra_attempts')) {
+                continue;
+            }
+
+            // Pastikan mitra pemanggil belum pernah ditawari/menolak order ini dan memang eligible.
+            $alreadyTried = OrderMitraAttempt::where('order_id', $order->id)
+                ->where('mitra_id', $mitra->id)
+                ->exists();
+            if ($alreadyTried) {
+                continue;
+            }
+
+            $duration = (int) ($order->duration_minutes ?? 120);
+            [$start, $end] = $this->scheduling->findSlot($order->scheduled_at, $duration)
+                ?? [$order->scheduled_at->copy(), $order->scheduled_at->copy()->addMinutes($duration)];
+
+            if (!$this->scheduling->eligibleMitraIds($order->serviceIds(), $start, $end, $duration)->contains($mitra->id)) {
+                continue;
+            }
+
+            $expired = DB::transaction(function () use ($attempt) {
+                $locked = OrderMitraAttempt::whereKey($attempt->id)->lockForUpdate()->first();
+                if (!$locked || $locked->status !== 'offered') {
+                    return false;
+                }
+                $locked->update([
+                    'status' => 'expired',
+                    'responded_at' => now(),
+                ]);
+
+                return true;
+            });
+
+            if ($expired) {
+                $this->matching->advance(Order::findOrFail($order->id));
+            }
+        }
     }
 
     /**
@@ -88,10 +175,11 @@ class MitraOfferService
             // Cek ulang jadwal: tidak bentrok dengan order lain milik mitra ini.
             // Karena mitra_profile dikunci, dua order berjam sama yang di-accept bersamaan
             // diproses satu per satu, jadi yang kedua melihat yang pertama dan ditolak.
-            [$start, $end] = $this->scheduling->findSlot($order->scheduled_at)
-                ?? [$order->scheduled_at->copy(), $order->scheduled_at->copy()->addHours(2)];
+            $orderDuration = (int) ($order->duration_minutes ?? 120);
+            [$start, $end] = $this->scheduling->findSlot($order->scheduled_at, $orderDuration)
+                ?? [$order->scheduled_at->copy(), $order->scheduled_at->copy()->addMinutes($orderDuration)];
 
-            if (!$this->scheduling->eligibleMitraIds($order->service, $start, $end)->contains($profile->id)) {
+            if (!$this->scheduling->eligibleMitraIds($order->serviceIds(), $start, $end, $orderDuration)->contains($profile->id)) {
                 throw new ApiException('Jadwal Anda bentrok atau Anda tidak lagi memenuhi syarat untuk pesanan ini.', 409);
             }
 

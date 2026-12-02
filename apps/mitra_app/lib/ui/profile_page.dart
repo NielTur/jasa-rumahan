@@ -1,5 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:core/core.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../service/mitra_order_service.dart';
 import '../service/mitra_profile_service.dart';
@@ -7,26 +10,42 @@ import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import 'order_detail_page.dart';
 import 'orders_page.dart';
+import 'widgets/mitra_identity_widgets.dart';
 
-/// Halaman Profil Mitra (CR-27):
-/// Menyelaraskan tampilan dengan mockup AI Studio (Eco Green & Warm Neutral):
-/// - Kartu identitas Mitra + status verifikasi (`APPROVED`) + ringkasan nyata
-///   `INFORMASI PENDAPATAN MITRA` yang dihitung langsung dari pesanan berstatus `completed`.
-/// - Pengaturan Wilayah Layanan Aktif (`service_area`) dengan tombol Simpan inline
-///   dan toggle cepat status Online/Offline (CR-26, tanpa jadwal operasional kompleks).
+typedef ProfilePickedPhoto = ({Uint8List bytes, String fileName});
+
+/// Halaman Profil Mitra:
+/// - Kartu identitas Mitra (foto profil + tombol kamera ubah foto, rating bintang real,
+///   status verifikasi) + ringkasan nyata `INFORMASI PENDAPATAN MITRA`.
+/// - Pengaturan Wilayah Layanan Aktif (`service_area`) dan toggle cepat Online/Offline.
 /// - Daftar `RIWAYAT PEKERJAAN SELESAI` (3 terbaru + akses "Lihat Semua").
+/// - Tombol `Keluar dari Akun` (Logout) di bagian paling bawah dengan dialog konfirmasi.
 class ProfilePage extends StatefulWidget {
   final int refreshTick;
+  final Future<void> Function() onLogout;
+  final MitraProfileService? profileService;
+  final MitraOrderService? orderService;
+  final Future<ProfilePickedPhoto?> Function()? onPickPhoto;
 
-  const ProfilePage({super.key, this.refreshTick = 0});
+  const ProfilePage({
+    super.key,
+    required this.onLogout,
+    this.refreshTick = 0,
+    this.profileService,
+    this.orderService,
+    this.onPickPhoto,
+  });
 
   @override
   State<ProfilePage> createState() => _ProfilePageState();
 }
 
 class _ProfilePageState extends State<ProfilePage> {
-  final _profileService = MitraProfileService();
-  final _orderService = MitraOrderService();
+  static const int _maxPhotoBytes = 5 * 1024 * 1024; // 5 MB
+
+  late final MitraProfileService _profileService;
+  late final MitraOrderService _orderService;
+  final _imagePicker = ImagePicker();
   final _areaController = TextEditingController();
 
   MitraProfile? _profile;
@@ -35,12 +54,16 @@ class _ProfilePageState extends State<ProfilePage> {
   bool _isLoading = true;
   bool _isSavingArea = false;
   bool _isTogglingAvailability = false;
+  bool _isUploadingPhoto = false;
+  bool _isLoggingOut = false;
   bool _isAvailable = true;
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    _profileService = widget.profileService ?? MitraProfileService();
+    _orderService = widget.orderService ?? MitraOrderService();
     _loadProfile();
   }
 
@@ -88,6 +111,101 @@ class _ProfilePageState extends State<ProfilePage> {
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _changeProfilePhoto() async {
+    if (_isUploadingPhoto) return;
+
+    ProfilePickedPhoto? picked;
+    try {
+      if (widget.onPickPhoto != null) {
+        picked = await widget.onPickPhoto!();
+      } else {
+        final file = await _imagePicker.pickImage(
+          source: ImageSource.gallery,
+          maxWidth: 1200,
+          imageQuality: 85,
+        );
+        if (file != null) {
+          final bytes = await file.readAsBytes();
+          final fileName = file.name.trim().isNotEmpty
+              ? file.name.trim()
+              : 'foto-profil-mitra.jpg';
+          picked = (bytes: bytes, fileName: fileName);
+        }
+      }
+    } catch (_) {
+      if (mounted) _message('Gagal membuka galeri foto.');
+      return;
+    }
+
+    if (!mounted || picked == null) return;
+
+    if (picked.bytes.isEmpty) {
+      _message('Berkas foto kosong. Pilih foto yang valid.');
+      return;
+    }
+    if (picked.bytes.length > _maxPhotoBytes) {
+      _message('Ukuran foto maksimal 5 MB.');
+      return;
+    }
+
+    setState(() => _isUploadingPhoto = true);
+
+    try {
+      final updated = await _profileService.uploadProfilePhoto(
+        fileBytes: picked.bytes,
+        fileName: picked.fileName,
+      );
+      if (!mounted) return;
+      setState(() => _profile = updated);
+      _message('Foto profil berhasil diperbarui.');
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      final detail = error.errors.values.expand((e) => e).join('\n');
+      _message(detail.isNotEmpty ? detail : error.message);
+    } catch (_) {
+      if (mounted) _message('Gagal memperbarui foto profil.');
+    } finally {
+      if (mounted) setState(() => _isUploadingPhoto = false);
+    }
+  }
+
+  Future<void> _confirmLogout() async {
+    if (_isLoggingOut) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Keluar dari akun Mitra?'),
+        content: const Text(
+          'Sesi Anda akan diakhiri dan Anda perlu masuk kembali untuk menerima pesanan.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.coralDanger,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Keluar'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _isLoggingOut = true);
+    try {
+      await widget.onLogout();
+    } finally {
+      if (mounted) setState(() => _isLoggingOut = false);
     }
   }
 
@@ -152,13 +270,6 @@ class _ProfilePageState extends State<ProfilePage> {
       ..showSnackBar(SnackBar(content: Text(value)));
   }
 
-  String _initials(String fullName) {
-    final parts = fullName.trim().split(RegExp(r'\s+'));
-    if (parts.isEmpty || parts.first.isEmpty) return 'M';
-    if (parts.length == 1) return parts.first[0].toUpperCase();
-    return '${parts.first[0]}${parts[1][0]}'.toUpperCase();
-  }
-
   DateTime _toWib(DateTime dt) => dt.toUtc().add(const Duration(hours: 7));
 
   @override
@@ -194,14 +305,43 @@ class _ProfilePageState extends State<ProfilePage> {
       onRefresh: _loadProfile,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
         children: [
           _buildAccountAndRevenueCard(),
           const SizedBox(height: 16),
           _buildAreaAndAvailabilityCard(),
           const SizedBox(height: 22),
           _buildCompletedHistorySection(),
+          const SizedBox(height: 24),
+          _buildLogoutSection(),
         ],
+      ),
+    );
+  }
+
+  Widget _buildLogoutSection() {
+    return OutlinedButton.icon(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppColors.coralDanger,
+        backgroundColor: Colors.white,
+        side: const BorderSide(color: AppColors.coralDanger),
+        minimumSize: const Size.fromHeight(48),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+      onPressed: _isLoggingOut ? null : _confirmLogout,
+      icon: _isLoggingOut
+          ? const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: AppColors.coralDanger,
+              ),
+            )
+          : const Icon(Icons.logout_rounded, size: 19),
+      label: Text(
+        _isLoggingOut ? 'Keluar...' : 'Keluar dari Akun',
+        style: const TextStyle(fontWeight: FontWeight.w700),
       ),
     );
   }
@@ -260,21 +400,44 @@ class _ProfilePageState extends State<ProfilePage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 52,
-                  height: 52,
-                  decoration: BoxDecoration(
-                    color: AppColors.forestDeep,
-                    borderRadius: BorderRadius.circular(15),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    _initials(profile.fullName),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
+                Tooltip(
+                  message: 'Ubah Foto Profil',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(34),
+                    onTap: _isUploadingPhoto ? null : _changeProfilePhoto,
+                    child: Stack(
+                      alignment: Alignment.bottomRight,
+                      children: [
+                        MitraAvatar(
+                          photoUrl: profile.photoUrl,
+                          fullName: profile.fullName,
+                          size: 60,
+                        ),
+                        Container(
+                          width: 24,
+                          height: 24,
+                          decoration: BoxDecoration(
+                            color: AppColors.forestDeep,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 2),
+                          ),
+                          child: _isUploadingPhoto
+                              ? const Padding(
+                                  padding: EdgeInsets.all(4),
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.camera_alt_rounded,
+                                  size: 12,
+                                  color: Colors.white,
+                                ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -297,6 +460,12 @@ class _ProfilePageState extends State<ProfilePage> {
                           fontWeight: FontWeight.w500,
                           color: AppColors.mutedStone,
                         ),
+                      ),
+                      const SizedBox(height: 6),
+                      MitraRatingBadge(
+                        averageRating: profile.averageRating,
+                        totalReviews: profile.totalReviews,
+                        includeUlasanWord: true,
                       ),
                     ],
                   ),

@@ -81,7 +81,7 @@ class OrderController extends Controller
             $page->getCollection()->map(function ($o) {
                 $o = $this->refreshForRead($o);
 
-                return $o->load(['service', 'propertySize', 'addons', 'mitra.user', 'payments']);
+                return $o->load(['service', 'propertySize', 'addons', 'mitra.user', 'payments', 'rating']);
             })
         );
 

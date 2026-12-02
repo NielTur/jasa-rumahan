@@ -97,7 +97,16 @@
 
     // Midtrans Snap Popup di tab yang sama (tidak membuka tab baru).
     window.openMidtransSnapPopup = function (snapToken, clientKey, isProduction, fallbackUrl, onDone) {
+      var finished = false;
+      var loadTimer = null;
+
       function finish(status) {
+        if (finished) return;
+        finished = true;
+        if (loadTimer) {
+          clearTimeout(loadTimer);
+          loadTimer = null;
+        }
         if (typeof onDone === 'function') {
           try { onDone(status); } catch (_) {}
         }
@@ -105,6 +114,10 @@
 
       function invokePay() {
         if (window.snap && typeof window.snap.pay === 'function') {
+          if (loadTimer) {
+            clearTimeout(loadTimer);
+            loadTimer = null;
+          }
           window.snap.pay(snapToken, {
             onSuccess: function () { finish('success'); },
             onPending: function () { finish('pending'); },
@@ -113,10 +126,20 @@
           });
           return;
         }
-        if (fallbackUrl) {
-          window.open(fallbackUrl, '_blank');
+        handleScriptFailure();
+      }
+
+      function handleScriptFailure() {
+        var failed = document.getElementById('midtrans-snap-script');
+        if (failed && (!window.snap || typeof window.snap.pay !== 'function')) {
+          failed.remove();
         }
-        finish('fallback');
+        if (fallbackUrl && navigator.onLine !== false) {
+          window.open(fallbackUrl, '_blank');
+          finish('fallback');
+          return;
+        }
+        finish('error');
       }
 
       if (window.snap && typeof window.snap.pay === 'function') {
@@ -125,16 +148,28 @@
       }
 
       if (!clientKey) {
-        if (fallbackUrl) window.open(fallbackUrl, '_blank');
-        finish('fallback');
+        if (fallbackUrl && navigator.onLine !== false) {
+          window.open(fallbackUrl, '_blank');
+          finish('fallback');
+          return;
+        }
+        finish('error');
+        return;
+      }
+
+      // Fail-fast 0 ms jika browser benar-benar offline (CR-31).
+      if (navigator.onLine === false) {
+        finish('error');
         return;
       }
 
       var existing = document.getElementById('midtrans-snap-script');
       if (existing) {
-        existing.addEventListener('load', invokePay, { once: true });
-        return;
+        existing.remove();
       }
+
+      // Beri ruang 20 detik untuk unduh + kompilasi snap.js saat CPU sibuk (mis. merekam OBS + 2 tab CanvasKit).
+      loadTimer = setTimeout(handleScriptFailure, 20000);
 
       var script = document.createElement('script');
       script.id = 'midtrans-snap-script';
@@ -143,10 +178,7 @@
         : 'https://app.sandbox.midtrans.com/snap/snap.js';
       script.setAttribute('data-client-key', clientKey);
       script.onload = invokePay;
-      script.onerror = function () {
-        if (fallbackUrl) window.open(fallbackUrl, '_blank');
-        finish('fallback');
-      };
+      script.onerror = handleScriptFailure;
       document.head.appendChild(script);
     };
   </script>

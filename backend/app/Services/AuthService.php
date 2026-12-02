@@ -7,9 +7,12 @@ use App\Models\CustomerAddress;
 use App\Models\MitraAvailability;
 use App\Models\MitraProfile;
 use App\Models\User;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
+use Throwable;
 
 // Logika register/login. Controller hanya memanggil class ini (B-1).
 class AuthService
@@ -45,42 +48,53 @@ class AuthService
     }
 
     /** @return array{0: User, 1: string} [user, token] */
-    public function registerMitra(array $data): array
+    public function registerMitra(array $data, UploadedFile $profilePhoto): array
     {
-        // users + mitra_profiles harus tersimpan bersamaan, jadi pakai transaksi
-        return DB::transaction(function () use ($data) {
-            $user = User::create([
-                'full_name' => $data['full_name'],
-                'phone' => $data['phone'],
-                'password' => Hash::make($data['password']),
-                'role' => 'mitra',
-                'account_status' => 'active',
-            ]);
+        $photoPath = $profilePhoto->store('mitra-photos', 'public');
 
-            // D-15: MITRA_AUTO_APPROVE=true -> langsung approved (dev/demo)
-            $profil = MitraProfile::create([
-                'user_id' => $user->id,
-                'bio' => $data['bio'] ?? null,
-                'service_area' => $data['service_area'] ?? null,
-                'verification_status' => config('marketplace.mitra_auto_approve') ? 'approved' : 'pending',
-                'is_available' => true,
-            ]);
-
-            // CR-20: Buat jadwal default 08:00-20:00 setiap hari agar mitra baru langsung siap menerima order
-            for ($hari = 0; $hari <= 6; $hari++) {
-                MitraAvailability::create([
-                    'mitra_id' => $profil->id,
-                    'day_of_week' => $hari,
-                    'start_time' => '08:00:00',
-                    'end_time' => '20:00:00',
-                    'is_active' => true,
+        // users + mitra_profiles harus tersimpan bersamaan, jadi pakai transaksi.
+        // Jika transaksi gagal, hapus berkas foto agar tidak meninggalkan file yatim.
+        try {
+            return DB::transaction(function () use ($data, $photoPath) {
+                $user = User::create([
+                    'full_name' => $data['full_name'],
+                    'phone' => $data['phone'],
+                    'password' => Hash::make($data['password']),
+                    'role' => 'mitra',
+                    'account_status' => 'active',
                 ]);
+
+                // D-15: MITRA_AUTO_APPROVE=true -> langsung approved (dev/demo)
+                $profil = MitraProfile::create([
+                    'user_id' => $user->id,
+                    'bio' => $data['bio'] ?? null,
+                    'service_area' => $data['service_area'] ?? null,
+                    'profile_photo_path' => $photoPath,
+                    'verification_status' => config('marketplace.mitra_auto_approve') ? 'approved' : 'pending',
+                    'is_available' => true,
+                ]);
+
+                // CR-20: Buat jadwal default 08:00-20:00 setiap hari agar mitra baru langsung siap menerima order
+                for ($hari = 0; $hari <= 6; $hari++) {
+                    MitraAvailability::create([
+                        'mitra_id' => $profil->id,
+                        'day_of_week' => $hari,
+                        'start_time' => '08:00:00',
+                        'end_time' => '20:00:00',
+                        'is_active' => true,
+                    ]);
+                }
+
+                Cache::put("mitra:online:{$profil->id}", true, now()->addMinutes(60));
+
+                return [$user, $this->createToken($user)];
+            });
+        } catch (Throwable $e) {
+            if ($photoPath && Storage::disk('public')->exists($photoPath)) {
+                Storage::disk('public')->delete($photoPath);
             }
-
-            Cache::put("mitra:online:{$profil->id}", true, now()->addMinutes(15));
-
-            return [$user, $this->createToken($user)];
-        });
+            throw $e;
+        }
     }
 
     /** @return array{0: User, 1: string} [user, token] */
@@ -102,7 +116,7 @@ class AuthService
         }
 
         if ($user->role === 'mitra' && $user->mitraProfile) {
-            Cache::put("mitra:online:{$user->mitraProfile->id}", true, now()->addMinutes(15));
+            Cache::put("mitra:online:{$user->mitraProfile->id}", true, now()->addMinutes(60));
         }
 
         return [$user, $this->createToken($user)];

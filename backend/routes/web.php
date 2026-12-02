@@ -7,10 +7,8 @@ use App\Http\Controllers\Admin\OrderController;
 use App\Http\Controllers\Admin\PaymentController;
 use App\Http\Controllers\Admin\PropertySizeController;
 use App\Http\Controllers\Admin\PropertyTypeController;
-use App\Http\Controllers\Admin\ServiceAddonController;
 use App\Http\Controllers\Admin\ServiceCategoryController;
 use App\Http\Controllers\Admin\ServiceController;
-use App\Http\Controllers\Admin\ServicePriceController;
 use App\Http\Controllers\Admin\UserController;
 use Illuminate\Support\Facades\Route;
 
@@ -34,15 +32,17 @@ Route::prefix('admin')->name('admin.')->group(function () {
     Route::middleware('admin')->group(function () {
         Route::post('logout', [AdminAuthController::class, 'logout'])->name('logout');
         Route::get('dashboard', [AdminDashboardController::class, 'index'])->name('dashboard');
+        Route::get('dashboard/export', [AdminDashboardController::class, 'export'])->name('dashboard.export');
 
-        // Data master (T3b): daftar, tambah, ubah, Aktifkan/Nonaktifkan. SENGAJA tanpa rute hapus (B-12).
+        // Harga jasa kini disatukan ke dalam halaman Jasa (alihkan tautan lama agar rapi).
+        Route::redirect('service-prices', '/admin/services');
+
+        // Data master katalog & properti: daftar, tambah, ubah, Aktifkan/Nonaktifkan, dan Hapus aman (B-12).
         $master = [
             'service-categories' => ServiceCategoryController::class,
             'services' => ServiceController::class,
             'property-types' => PropertyTypeController::class,
             'property-sizes' => PropertySizeController::class,
-            'service-prices' => ServicePriceController::class,
-            'service-addons' => ServiceAddonController::class,
         ];
 
         foreach ($master as $uri => $controller) {
@@ -52,12 +52,15 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::get("$uri/{id}/edit", [$controller, 'edit'])->whereNumber('id')->name("$uri.edit");
             Route::put("$uri/{id}", [$controller, 'update'])->whereNumber('id')->name("$uri.update");
             Route::patch("$uri/{id}/toggle", [$controller, 'toggle'])->whereNumber('id')->name("$uri.toggle");
+            Route::delete("$uri/{id}", [$controller, 'destroy'])->whereNumber('id')->name("$uri.destroy");
         }
 
         // Akun dan mitra (T3c)
         Route::get('users', [UserController::class, 'index'])->name('users.index');
         Route::patch('users/{id}/status', [UserController::class, 'updateStatus'])
             ->whereNumber('id')->name('users.status');
+        Route::delete('users/{id}', [UserController::class, 'destroy'])
+            ->whereNumber('id')->name('users.destroy');
 
         Route::get('mitra', [MitraController::class, 'index'])->name('mitra.index');
         Route::patch('mitra/{id}/verification', [MitraController::class, 'updateVerification'])
@@ -66,6 +69,8 @@ Route::prefix('admin')->name('admin.')->group(function () {
         // Pesanan dan pembayaran (T3d)
         Route::get('orders', [OrderController::class, 'index'])->name('orders.index');
         Route::get('orders/{id}', [OrderController::class, 'show'])->whereNumber('id')->name('orders.show');
+        Route::get('orders/{id}/report-photo', [OrderController::class, 'reportPhoto'])
+            ->whereNumber('id')->name('orders.report-photo');
         Route::post('orders/{id}/force-complete', [OrderController::class, 'forceComplete'])
             ->whereNumber('id')->name('orders.force-complete');
 

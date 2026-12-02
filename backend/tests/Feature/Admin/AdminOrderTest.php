@@ -10,7 +10,9 @@ use App\Services\AdminDashboardService;
 use App\Services\OrderStatusService;
 use App\Support\OrderStatus;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Tests\Concerns\BuildsMitraFixtures;
 use Tests\TestCase;
 
@@ -122,10 +124,12 @@ class AdminOrderTest extends TestCase
         $this->get('/admin/orders?status=ngawur')->assertSessionHasErrors('status');
     }
 
-    public function test_detail_pesanan_menampilkan_rincian_pembayaran_dan_riwayat_status(): void
+    public function test_detail_pesanan_menampilkan_rincian_pembayaran_dan_bukti_foto_mitra(): void
     {
+        Storage::fake('public');
+
         $order = $this->makeOrder(null, OrderStatus::SEARCHING_MITRA, $this->mitra);
-        // Alur D-25: mitra accept dari searching_mitra langsung ke confirmed
+        // Alur D-25: mitra accept dari searching_mitra langsung ke confirmed (order_status_histories tetap dicatat, B-4)
         app(OrderStatusService::class)->transition(
             $order,
             OrderStatus::CONFIRMED,
@@ -137,6 +141,7 @@ class AdminOrderTest extends TestCase
 
         $this->actingAs($this->admin);
 
+        // Sebelum ada foto bukti: empty state tampil, tabel Riwayat status tidak tampil, route foto 404
         $this->get("/admin/orders/{$order->id}")
             ->assertOk()
             ->assertSee('JR-TEST001')
@@ -146,12 +151,44 @@ class AdminOrderTest extends TestCase
             ->assertSee('Guest')
             ->assertSee('Rp 150.000')
             ->assertSee('Mitra 081300000011')
-            ->assertSee('JR-TEST001-1')   // ID gateway pembayaran
+            ->assertSee('JR-TEST001-1')
             ->assertSee('Lunas')
-            ->assertSee('Mitra menerima pesanan.')   // catatan di riwayat status
-            ->assertDontSee('Paksa selesai');        // bukan mitra_completed
+            ->assertSee('Bukti Foto Pekerjaan Mitra')
+            ->assertSee('Mitra belum mengunggah foto bukti pekerjaan.')
+            ->assertDontSee('Riwayat status')
+            ->assertDontSee('Paksa selesai');
 
-        $this->get('/admin/orders/999999')->assertStatus(404);
+        $this->get("/admin/orders/{$order->id}/report-photo")->assertStatus(404);
+
+        // Setelah mitra mengunggah foto bukti pekerjaan
+        $photoPath = UploadedFile::fake()->image('bukti-selesai.jpg', 640, 480)->store('order-reports', 'public');
+        $order->update([
+            'completion_photo_path' => $photoPath,
+            'completion_note' => 'Semua ruangan sudah dibersihkan dan dipel rapi.',
+            'completed_at' => now('Asia/Jakarta'),
+        ]);
+
+        $this->get("/admin/orders/{$order->id}")
+            ->assertOk()
+            ->assertSee('Bukti Foto Pekerjaan Mitra')
+            ->assertSee('Sudah diunggah')
+            ->assertSee('Semua ruangan sudah dibersihkan dan dipel rapi.')
+            ->assertSee("/admin/orders/{$order->id}/report-photo")
+            ->assertSee('WIB');
+
+        $this->get("/admin/orders/{$order->id}/report-photo")->assertOk();
+
+        // Non-admin tidak boleh mengakses route foto admin
+        $customer = User::create([
+            'full_name' => 'Customer Foto',
+            'phone' => '081300000088',
+            'password' => Hash::make('rahasia123'),
+            'role' => 'customer',
+            'account_status' => 'active',
+        ]);
+        $this->actingAs($customer)->get("/admin/orders/{$order->id}/report-photo")->assertStatus(403);
+
+        $this->actingAs($this->admin)->get('/admin/orders/999999')->assertStatus(404);
     }
 
     public function test_paksa_selesai_dari_mitra_completed_tercatat_atas_nama_admin_dan_tidak_bisa_dua_kali(): void

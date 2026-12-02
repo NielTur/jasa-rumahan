@@ -19,17 +19,22 @@ class AuthService {
     return _saveAuthenticatedUser(response.data);
   }
 
-  /// Registrasi Mitra sekaligus menyimpan token hasil registrasi.
+  /// Registrasi Mitra (multipart dengan foto profil wajah wajib) sekaligus menyimpan token.
   Future<AuthUser> register({
     required String fullName,
     required String phone,
     required String password,
     required String passwordConfirmation,
     required String serviceArea,
+    required List<int> photoBytes,
+    required String photoFileName,
   }) async {
-    final response = await _apiClient.post(
+    final response = await _apiClient.postMultipart(
       '/auth/register/mitra',
-      data: {
+      fileBytes: photoBytes,
+      fileName: photoFileName,
+      fileField: 'profile_photo',
+      fields: {
         'full_name': fullName,
         'phone': phone,
         'password': password,

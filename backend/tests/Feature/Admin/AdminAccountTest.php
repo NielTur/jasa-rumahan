@@ -202,4 +202,43 @@ class AdminAccountTest extends TestCase
             ->assertRedirect('/admin/users');
         $this->assertTrue($this->slot10Tersedia());
     }
+
+    public function test_hapus_akun_aman_menolak_admin_dan_akun_berelasi_tapi_menghapus_customer_kosong(): void
+    {
+        $mitra = $this->makeMitra('081300000011');
+        $customerDenganOrder = $this->buatUser('customer', '081300000088');
+        $order = $this->makeOrder();
+        $order->update(['customer_id' => $customerDenganOrder->id]);
+        $customerKosong = $this->buatUser('customer', '081300000099');
+
+        $this->actingAs($this->admin);
+
+        // Admin tidak bisa dihapus
+        $this->from('/admin/users')
+            ->delete("/admin/users/{$this->admin->id}")
+            ->assertRedirect('/admin/users')
+            ->assertSessionHas('error');
+        $this->assertDatabaseHas('users', ['id' => $this->admin->id]);
+
+        // Akun mitra (punya mitra_profile) tidak bisa dihapus
+        $this->from('/admin/users')
+            ->delete("/admin/users/{$mitra->user_id}")
+            ->assertRedirect('/admin/users')
+            ->assertSessionHas('error');
+        $this->assertDatabaseHas('users', ['id' => $mitra->user_id]);
+
+        // Customer yang sudah pernah memesan tidak bisa dihapus
+        $this->from('/admin/users')
+            ->delete("/admin/users/{$customerDenganOrder->id}")
+            ->assertRedirect('/admin/users')
+            ->assertSessionHas('error');
+        $this->assertDatabaseHas('users', ['id' => $customerDenganOrder->id]);
+
+        // Customer kosong tanpa transaksi bisa dihapus bersih
+        $this->from('/admin/users')
+            ->delete("/admin/users/{$customerKosong->id}")
+            ->assertRedirect('/admin/users')
+            ->assertSessionHas('success');
+        $this->assertDatabaseMissing('users', ['id' => $customerKosong->id]);
+    }
 }

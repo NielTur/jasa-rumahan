@@ -85,11 +85,13 @@ class CatalogQuoteTest extends TestCase
             ->assertJsonPath('data.prices.0.type_name', 'Rumah')
             ->assertJsonCount(3, 'data.prices.0.sizes')
             ->assertJsonPath('data.prices.1.type_name', 'Apartemen')
-            ->assertJsonCount(2, 'data.prices.1.sizes');
+            ->assertJsonCount(3, 'data.prices.1.sizes');
 
         // Uang di API = integer rupiah (D-17), bukan string/float
         $sedang = collect($res->json('data.prices.0.sizes'))->firstWhere('size_name', 'Rumah Sedang');
         $this->assertSame(150000, $sedang['price']);
+        $aptBesar = collect($res->json('data.prices.1.sizes'))->firstWhere('size_name', 'Apartemen Besar');
+        $this->assertSame(160000, $aptBesar['price']);
         $this->assertIsInt($res->json('data.addons.0.price'));
 
         // Add-on dan harga nonaktif tidak tampil
@@ -118,17 +120,42 @@ class CatalogQuoteTest extends TestCase
 
     public function test_jenis_properti_hanya_yang_aktif_beserta_ukurannya(): void
     {
-        $this->getJson('/api/property-types')
+        $res = $this->getJson('/api/property-types')
             ->assertOk()
             ->assertJsonCount(2, 'data')
             ->assertJsonCount(3, 'data.0.sizes')
-            ->assertJsonCount(2, 'data.1.sizes');
+            ->assertJsonCount(3, 'data.1.sizes');
 
-        PropertySize::where('size_name', 'Apartemen Studio')->update(['is_active' => false]);
-        $this->getJson('/api/property-types')->assertOk()->assertJsonCount(1, 'data.1.sizes');
+        $aptNames = collect($res->json('data.1.sizes'))->pluck('size_name')->all();
+        $this->assertSame(['Apartemen Kecil', 'Apartemen Sedang', 'Apartemen Besar'], $aptNames);
+
+        PropertySize::where('size_name', 'Apartemen Kecil')->update(['is_active' => false]);
+        $this->getJson('/api/property-types')->assertOk()->assertJsonCount(2, 'data.1.sizes');
 
         PropertyType::where('type_name', 'Apartemen')->update(['is_active' => false]);
         $this->getJson('/api/property-types')->assertOk()->assertJsonCount(1, 'data');
+    }
+
+    public function test_quote_mendukung_tiga_ukuran_apartemen_kecil_sedang_besar(): void
+    {
+        $expected = [
+            'Apartemen Kecil' => 80000,
+            'Apartemen Sedang' => 120000,
+            'Apartemen Besar' => 160000,
+        ];
+
+        foreach ($expected as $namaUkuran => $harga) {
+            $size = PropertySize::where('size_name', $namaUkuran)->firstOrFail();
+
+            $this->quote([
+                'service_id' => $this->homeCleaning->id,
+                'property_size_id' => $size->id,
+            ])
+                ->assertOk()
+                ->assertJsonPath('data.size_name', $namaUkuran)
+                ->assertJsonPath('data.pricing.service_price', $harga)
+                ->assertJsonPath('data.pricing.total_price', $harga);
+        }
     }
 
     public function test_quote_menghitung_harga_di_server_dan_mengabaikan_total_dari_client(): void
@@ -172,10 +199,10 @@ class CatalogQuoteTest extends TestCase
     public function test_quote_menolak_kombinasi_tidak_valid_dengan_422(): void
     {
         $lawn = Service::where('service_name', 'Lawn Mowing')->firstOrFail();
-        $aptStudio = PropertySize::where('size_name', 'Apartemen Studio')->firstOrFail();
+        $aptKecil = PropertySize::where('size_name', 'Apartemen Kecil')->firstOrFail();
 
         // Jasa + ukuran yang tidak punya harga (Lawn Mowing tidak melayani apartemen)
-        $this->quote(['service_id' => $lawn->id, 'property_size_id' => $aptStudio->id])
+        $this->quote(['service_id' => $lawn->id, 'property_size_id' => $aptKecil->id])
             ->assertStatus(422)
             ->assertJsonPath('message', 'Jasa ini belum tersedia untuk ukuran properti tersebut.');
 
@@ -255,5 +282,38 @@ class CatalogQuoteTest extends TestCase
             ->update(['is_active' => false]);
 
         $this->quote($body)->assertStatus(422);
+    }
+
+    public function test_migrasi_standarisasi_apartemen_idempoten_dan_mengisi_harga_apartemen_besar(): void
+    {
+        $apartemen = PropertyType::where('type_name', 'Apartemen')->firstOrFail();
+        $aptKecil = PropertySize::where('size_name', 'Apartemen Kecil')->firstOrFail();
+        $aptSedang = PropertySize::where('size_name', 'Apartemen Sedang')->firstOrFail();
+        $aptBesar = PropertySize::where('size_name', 'Apartemen Besar')->firstOrFail();
+
+        // Simulasikan kondisi DB existing sebelum migrasi: Studio + 2 Kamar tanpa Apartemen Besar
+        ServicePrice::where('property_size_id', $aptBesar->id)->delete();
+        $aptBesar->delete();
+        $aptKecil->update(['size_name' => 'Apartemen Studio']);
+        $aptSedang->update(['size_name' => 'Apartemen 2 Kamar']);
+
+        $migration = require database_path('migrations/2026_12_02_200001_standardize_apartment_property_sizes.php');
+        $migration->up();
+        // Jalankan kedua kali untuk pastikan benar-benar idempoten
+        $migration->up();
+
+        $this->assertSame('Apartemen Kecil', $aptKecil->fresh()->size_name);
+        $this->assertSame('Apartemen Sedang', $aptSedang->fresh()->size_name);
+
+        $baruBesar = PropertySize::where('property_type_id', $apartemen->id)
+            ->where('size_name', 'Apartemen Besar')
+            ->firstOrFail();
+        $this->assertTrue($baruBesar->is_active);
+        $this->assertSame(
+            160000,
+            (int) ServicePrice::where('service_id', $this->homeCleaning->id)
+                ->where('property_size_id', $baruBesar->id)
+                ->value('price')
+        );
     }
 }

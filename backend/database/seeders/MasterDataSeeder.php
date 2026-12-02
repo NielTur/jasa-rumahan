@@ -20,16 +20,19 @@ class MasterDataSeeder extends Seeder
         $katBersih = ServiceCategory::create([
             'category_name' => 'Kebersihan Rumah',
             'description' => 'Layanan pembersihan rumah dan hunian.',
+            'image_path' => 'service-categories/service_home_cleaning.jpg',
             'is_active' => true,
         ]);
         $katTaman = ServiceCategory::create([
             'category_name' => 'Perawatan Taman',
             'description' => 'Layanan perawatan taman dan halaman.',
+            'image_path' => 'service-categories/service_lawn_mowing.jpg',
             'is_active' => true,
         ]);
         $katPohon = ServiceCategory::create([
             'category_name' => 'Perawatan Pohon',
             'description' => 'Layanan pemangkasan dan perawatan pohon.',
+            'image_path' => 'service-categories/service_tree_trimming.jpg',
             'is_active' => true,
         ]);
 
@@ -81,18 +84,25 @@ class MasterDataSeeder extends Seeder
             'max_area' => 200,
             'is_active' => true,
         ]);
-        $aptStudio = PropertySize::create([
+        $aptKecil = PropertySize::create([
             'property_type_id' => $apartemen->id,
-            'size_name' => 'Apartemen Studio',
+            'size_name' => 'Apartemen Kecil',
             'min_area' => 15,
-            'max_area' => 30,
+            'max_area' => 35,
             'is_active' => true,
         ]);
-        $apt2Kamar = PropertySize::create([
+        $aptSedang = PropertySize::create([
             'property_type_id' => $apartemen->id,
-            'size_name' => 'Apartemen 2 Kamar',
-            'min_area' => 31,
-            'max_area' => 70,
+            'size_name' => 'Apartemen Sedang',
+            'min_area' => 36,
+            'max_area' => 65,
+            'is_active' => true,
+        ]);
+        $aptBesar = PropertySize::create([
+            'property_type_id' => $apartemen->id,
+            'size_name' => 'Apartemen Besar',
+            'min_area' => 66,
+            'max_area' => 150,
             'is_active' => true,
         ]);
 
@@ -103,8 +113,9 @@ class MasterDataSeeder extends Seeder
             [$homeCleaning, $rumahKecil, 100000],
             [$homeCleaning, $rumahSedang, 150000],
             [$homeCleaning, $rumahBesar, 200000],
-            [$homeCleaning, $aptStudio, 80000],
-            [$homeCleaning, $apt2Kamar, 120000],
+            [$homeCleaning, $aptKecil, 80000],
+            [$homeCleaning, $aptSedang, 120000],
+            [$homeCleaning, $aptBesar, 160000],
 
             [$lawnMowing, $rumahKecil, 75000],
             [$lawnMowing, $rumahSedang, 125000],

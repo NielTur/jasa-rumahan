@@ -12,21 +12,30 @@ import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import 'order_chat_page.dart';
 import 'order_tracking_page.dart';
+import 'widgets/mitra_rating_widgets.dart';
 
 class OrderDetailPage extends StatefulWidget {
   final String orderCode;
+  final OrderHistoryService? orderService;
+  final CustomerOrderActionService? actionService;
+  final PaymentService? paymentService;
 
-  const OrderDetailPage({super.key, required this.orderCode});
+  const OrderDetailPage({
+    super.key,
+    required this.orderCode,
+    this.orderService,
+    this.actionService,
+    this.paymentService,
+  });
 
   @override
   State<OrderDetailPage> createState() => _OrderDetailPageState();
 }
 
 class _OrderDetailPageState extends State<OrderDetailPage> {
-  final OrderHistoryService _service = OrderHistoryService();
-  final CustomerOrderActionService _actionService =
-      CustomerOrderActionService();
-  final PaymentService _paymentService = PaymentService();
+  late final OrderHistoryService _service;
+  late final CustomerOrderActionService _actionService;
+  late final PaymentService _paymentService;
 
   Map<String, dynamic>? _order;
 
@@ -40,6 +49,9 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
   @override
   void initState() {
     super.initState();
+    _service = widget.orderService ?? OrderHistoryService();
+    _actionService = widget.actionService ?? CustomerOrderActionService();
+    _paymentService = widget.paymentService ?? PaymentService();
     _loadDetail();
   }
 
@@ -474,10 +486,23 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
           // 2. Pembayaran (hanya saat waiting_payment)
           if (status == 'waiting_payment') _buildPaymentAction(payment),
 
-          // 3. Laporan Foto Hasil Kerja Mitra (Revisi Dosen #3 / CR-18)
+          // 3. Rating Bintang Mitra (muncul otomatis saat pesanan selesai)
+          if (status == 'completed' && mitra.isNotEmpty)
+            MitraRatingSection(
+              orderCode: widget.orderCode,
+              order: order,
+              actionService: _actionService,
+              guestPhone: order['customer_phone']?.toString(),
+              onOrderUpdated: (updated) {
+                setState(() => _order = updated);
+                _syncLivePolling();
+              },
+            ),
+
+          // 4. Laporan Foto Hasil Kerja Mitra (Revisi Dosen #3 / CR-18)
           if (report.isNotEmpty) _buildCompletionReportCard(report),
 
-          // 4. Kartu Mitra Bertugas (Desain AI Studio + Chat di Aplikasi tanpa WA)
+          // 5. Kartu Mitra Bertugas (Foto Profil + Rating Nyata + Chat di Aplikasi tanpa WA)
           if (mitra.isNotEmpty) _buildMitraCard(mitra, status),
 
           // 5. Ringkasan Biaya & Lokasi
@@ -1143,11 +1168,11 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
     );
   }
 
-  /// Kartu MITRA BERTUGAS sesuai Mockup AI Studio (tanpa WA, pakai Chat Mitra di APK).
+  /// Kartu MITRA BERTUGAS sesuai Mockup AI Studio (Foto Profil + Rating Nyata + Chat Mitra tanpa WA).
   Widget _buildMitraCard(Map<String, dynamic> mitra, String status) {
     final mitraName = _text(mitra['full_name']);
     final phone = _text(mitra['phone']);
-    final initial = mitraName.isNotEmpty ? mitraName[0].toUpperCase() : 'M';
+    final photoUrl = mitra['photo_url']?.toString();
 
     return Card(
       margin: const EdgeInsets.only(bottom: 14),
@@ -1189,24 +1214,9 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
             ),
             const SizedBox(height: 14),
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: AppColors.mintTint,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    initial,
-                    style: const TextStyle(
-                      color: AppColors.forestDeep,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 18,
-                    ),
-                  ),
-                ),
+                MitraAvatar(name: mitraName, photoUrl: photoUrl, size: 50),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
@@ -1224,6 +1234,11 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
                           fontWeight: FontWeight.w500,
                           color: AppColors.mutedStone,
                         ),
+                      ),
+                      const SizedBox(height: 6),
+                      MitraRatingBadge(
+                        averageRating: mitra['average_rating'],
+                        totalReviews: mitra['total_reviews'],
                       ),
                     ],
                   ),
@@ -1360,7 +1375,28 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
               ],
             ),
             const Divider(height: 24),
-            _priceRow('Tarif Dasar', pricing['service_price']),
+            ...() {
+              final rawServices = order['services'];
+              final serviceList = rawServices is List
+                  ? rawServices
+                        .whereType<Map>()
+                        .map((e) => Map<String, dynamic>.from(e))
+                        .toList()
+                  : const <Map<String, dynamic>>[];
+
+              if (serviceList.length > 1) {
+                return serviceList
+                    .map(
+                      (svc) => _priceRow(
+                        _text(svc['service_name']),
+                        svc['price'],
+                      ),
+                    )
+                    .toList();
+              }
+
+              return [_priceRow('Tarif Dasar', pricing['service_price'])];
+            }(),
             ...addons.map((item) {
               final addon = _map(item);
               return _priceRow(

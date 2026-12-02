@@ -14,16 +14,25 @@ import 'order_tracking_sections.dart';
 
 /// Halaman Akun & Riwayat Saya (Mockup AI Studio: profil member, daftar alamat tersimpan, & riwayat pesanan).
 class AccountPage extends StatefulWidget {
-  const AccountPage({super.key});
+  final AuthService? authService;
+  final CustomerAddressService? addressService;
+  final OrderHistoryService? orderHistoryService;
+
+  const AccountPage({
+    super.key,
+    this.authService,
+    this.addressService,
+    this.orderHistoryService,
+  });
 
   @override
   State<AccountPage> createState() => _AccountPageState();
 }
 
 class _AccountPageState extends State<AccountPage> {
-  final _authService = AuthService();
-  final _addressService = CustomerAddressService();
-  final _orderHistoryService = OrderHistoryService();
+  late final AuthService _authService;
+  late final CustomerAddressService _addressService;
+  late final OrderHistoryService _orderHistoryService;
 
   CustomerProfile? _profile;
   List<CustomerAddress> _addresses = [];
@@ -35,6 +44,9 @@ class _AccountPageState extends State<AccountPage> {
   @override
   void initState() {
     super.initState();
+    _authService = widget.authService ?? AuthService();
+    _addressService = widget.addressService ?? CustomerAddressService();
+    _orderHistoryService = widget.orderHistoryService ?? OrderHistoryService();
     _loadProfile();
   }
 
@@ -143,7 +155,19 @@ class _AccountPageState extends State<AccountPage> {
               onPressed: () => Navigator.pop(dialogContext, false),
               child: const Text('Batal'),
             ),
-            ElevatedButton(
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.coralDanger,
+                foregroundColor: Colors.white,
+                minimumSize: const Size(0, 40),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 10,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
               onPressed: () => Navigator.pop(dialogContext, true),
               child: const Text('Keluar'),
             ),

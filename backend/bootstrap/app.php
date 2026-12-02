@@ -11,6 +11,9 @@
 |
 */
 
+// Nonaktifkan putenv() agar tidak terjadi race condition pembacaan .env di Apache ZTS Windows (tanpa perlu config:cache, B-13).
+Illuminate\Support\Env::disablePutenv();
+
 $app = new Illuminate\Foundation\Application(
     $_ENV['APP_BASE_PATH'] ?? dirname(__DIR__)
 );

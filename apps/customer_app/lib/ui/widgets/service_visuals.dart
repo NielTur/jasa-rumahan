@@ -51,6 +51,7 @@ class ServiceVisuals {
 
 class AppIllustration extends StatelessWidget {
   final String assetPath;
+  final String? imageUrl;
   final IconData fallbackIcon;
   final double? width;
   final double? height;
@@ -60,6 +61,7 @@ class AppIllustration extends StatelessWidget {
   const AppIllustration({
     super.key,
     required this.assetPath,
+    this.imageUrl,
     this.fallbackIcon = Icons.home_repair_service_outlined,
     this.width,
     this.height,
@@ -67,23 +69,42 @@ class AppIllustration extends StatelessWidget {
     this.fit = BoxFit.cover,
   });
 
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: borderRadius,
-      child: Image.asset(
-        assetPath,
+  Widget _buildAssetFallback() {
+    return Image.asset(
+      assetPath,
+      width: width,
+      height: height,
+      fit: fit,
+      errorBuilder: (_, _, _) => Container(
         width: width,
         height: height,
-        fit: fit,
-        errorBuilder: (_, _, _) => Container(
-          width: width,
-          height: height,
-          color: AppColors.mintTint,
-          alignment: Alignment.center,
-          child: Icon(fallbackIcon, color: AppColors.forestDeep, size: 30),
-        ),
+        color: AppColors.mintTint,
+        alignment: Alignment.center,
+        child: Icon(fallbackIcon, color: AppColors.forestDeep, size: 30),
       ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final networkUrl = imageUrl?.trim();
+    final hasNetworkImage = networkUrl != null && networkUrl.isNotEmpty;
+
+    return ClipRRect(
+      borderRadius: borderRadius,
+      child: hasNetworkImage
+          ? Image.network(
+              networkUrl,
+              width: width,
+              height: height,
+              fit: fit,
+              errorBuilder: (_, _, _) => _buildAssetFallback(),
+              loadingBuilder: (context, child, loadingProgress) {
+                if (loadingProgress == null) return child;
+                return _buildAssetFallback();
+              },
+            )
+          : _buildAssetFallback(),
     );
   }
 }

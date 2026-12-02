@@ -5,9 +5,6 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>@yield('title', 'Admin') | HomeCare Admin</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link href="{{ asset('vendor/bootstrap/bootstrap.min.css') }}" rel="stylesheet">
     <link href="{{ asset('css/admin-theme.css') }}" rel="stylesheet">
 </head>
@@ -33,8 +30,6 @@
                 'admin.services.index' => ['label' => 'Jasa', 'icon' => 'sparkles'],
                 'admin.property-types.index' => ['label' => 'Jenis Properti', 'icon' => 'home'],
                 'admin.property-sizes.index' => ['label' => 'Ukuran Properti', 'icon' => 'ruler'],
-                'admin.service-prices.index' => ['label' => 'Harga Jasa', 'icon' => 'tag'],
-                'admin.service-addons.index' => ['label' => 'Add-on', 'icon' => 'plus'],
             ],
         ];
     @endphp

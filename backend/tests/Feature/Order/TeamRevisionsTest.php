@@ -6,6 +6,8 @@ use App\Models\Service;
 use Carbon\Carbon;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 // Tes CR-20..CR-23: Katalog Indonesia, maks 5 jasa mitra + jadwal default,
@@ -43,21 +45,27 @@ class TeamRevisionsTest extends TestCase
 
     public function test_registrasi_mitra_wajib_area_layanan_otomatis_punya_jadwal_dan_maksimal_5_jasa(): void
     {
-        // Tanpa service_area -> 422
+        Storage::fake('public');
+        $png = base64_decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+        );
+
+        // Tanpa service_area & tanpa profile_photo -> 422
         $this->postJson('/api/auth/register/mitra', [
             'full_name' => 'Mitra Baru',
             'phone' => '081388880001',
             'password' => 'rahasia123',
             'password_confirmation' => 'rahasia123',
-        ])->assertStatus(422)->assertJsonValidationErrors(['service_area']);
+        ])->assertStatus(422)->assertJsonValidationErrors(['service_area', 'profile_photo']);
 
-        $reg = $this->postJson('/api/auth/register/mitra', [
+        $reg = $this->post('/api/auth/register/mitra', [
             'full_name' => 'Mitra Baru',
             'phone' => '081388880001',
             'password' => 'rahasia123',
             'password_confirmation' => 'rahasia123',
             'service_area' => 'Bekasi Selatan',
-        ])->assertStatus(201);
+            'profile_photo' => UploadedFile::fake()->createWithContent('wajah-baru.png', $png),
+        ], ['Accept' => 'application/json'])->assertStatus(201);
 
         $token = $reg->json('data.token');
 

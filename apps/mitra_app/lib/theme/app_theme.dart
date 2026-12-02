@@ -1,10 +1,43 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import 'app_colors.dart';
 
 class AppTheme {
   AppTheme._();
+
+  // Font lokal/sistem aman saat offline (bebas HTTP fetch ke fonts.gstatic.com).
+  static const String _sansFontFamily = 'Plus Jakarta Sans';
+  static const List<String> _sansFontFallback = [
+    'Segoe UI',
+    'Roboto',
+    'Helvetica Neue',
+    'Arial',
+    'sans-serif',
+  ];
+
+  static const String _monoFontFamily = 'JetBrains Mono';
+  static const List<String> _monoFontFallback = [
+    'Cascadia Mono',
+    'Consolas',
+    'Roboto Mono',
+    'monospace',
+  ];
+
+  static TextStyle _sans({
+    double? fontSize,
+    FontWeight? fontWeight,
+    double? height,
+    Color? color,
+  }) {
+    return TextStyle(
+      fontFamily: _sansFontFamily,
+      fontFamilyFallback: _sansFontFallback,
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      height: height,
+      color: color,
+    );
+  }
 
   static TextStyle mono({
     double fontSize = 14,
@@ -12,7 +45,9 @@ class AppTheme {
     Color color = AppColors.charcoalSlate,
     double? height,
   }) {
-    return GoogleFonts.jetBrainsMono(
+    return TextStyle(
+      fontFamily: _monoFontFamily,
+      fontFamilyFallback: _monoFontFallback,
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
@@ -34,36 +69,49 @@ class AppTheme {
         brightness: Brightness.light,
       ),
       scaffoldBackgroundColor: AppColors.canvasCream,
-      fontFamily: GoogleFonts.plusJakartaSans().fontFamily,
+      fontFamily: _sansFontFamily,
+      fontFamilyFallback: _sansFontFallback,
     );
 
-    final textTheme = GoogleFonts.plusJakartaSansTextTheme(baseTheme.textTheme)
+    final textTheme = baseTheme.textTheme
+        .apply(
+          fontFamily: _sansFontFamily,
+          fontFamilyFallback: _sansFontFallback,
+          bodyColor: AppColors.charcoalSlate,
+          displayColor: AppColors.charcoalSlate,
+        )
         .copyWith(
-          headlineMedium: GoogleFonts.plusJakartaSans(
+          headlineMedium: _sans(
             fontSize: 22,
             fontWeight: FontWeight.w700,
             height: 1.25,
             color: AppColors.charcoalSlate,
           ),
-          titleMedium: GoogleFonts.plusJakartaSans(
+          titleLarge: _sans(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            height: 1.3,
+            color: AppColors.charcoalSlate,
+          ),
+          titleMedium: _sans(
             fontSize: 16,
             fontWeight: FontWeight.w600,
             height: 1.35,
             color: AppColors.charcoalSlate,
           ),
-          labelLarge: GoogleFonts.plusJakartaSans(
+          labelLarge: _sans(
             fontSize: 14,
             fontWeight: FontWeight.w600,
             height: 1.3,
             color: AppColors.charcoalSlate,
           ),
-          bodyMedium: GoogleFonts.plusJakartaSans(
+          bodyMedium: _sans(
             fontSize: 13,
             fontWeight: FontWeight.w400,
             height: 1.5,
             color: AppColors.charcoalSlate,
           ),
-          bodySmall: GoogleFonts.plusJakartaSans(
+          bodySmall: _sans(
             fontSize: 11,
             fontWeight: FontWeight.w500,
             height: 1.4,
@@ -78,7 +126,7 @@ class AppTheme {
         foregroundColor: AppColors.charcoalSlate,
         elevation: 0,
         centerTitle: false,
-        titleTextStyle: GoogleFonts.plusJakartaSans(
+        titleTextStyle: _sans(
           fontSize: 20,
           fontWeight: FontWeight.w700,
           color: AppColors.charcoalSlate,

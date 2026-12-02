@@ -20,12 +20,20 @@ class IndonesianCatalogSeeder extends Seeder
             $katBersih->update([
                 'category_name' => 'Bersih-Bersih Rumah',
                 'description' => 'Layanan kebersihan menyeluruh dalam ruangan dan perabot rumah.',
+                'image_path' => $katBersih->image_path ?: 'service-categories/service_home_cleaning.jpg',
             ]);
         } else {
             $katBersih = ServiceCategory::firstOrCreate(
                 ['category_name' => 'Bersih-Bersih Rumah'],
-                ['description' => 'Layanan kebersihan menyeluruh dalam ruangan dan perabot rumah.', 'is_active' => true]
+                [
+                    'description' => 'Layanan kebersihan menyeluruh dalam ruangan dan perabot rumah.',
+                    'image_path' => 'service-categories/service_home_cleaning.jpg',
+                    'is_active' => true,
+                ]
             );
+            if (!$katBersih->image_path) {
+                $katBersih->update(['image_path' => 'service-categories/service_home_cleaning.jpg']);
+            }
         }
 
         $katRumput = ServiceCategory::where('category_name', 'Perawatan Taman')->first();
@@ -33,12 +41,20 @@ class IndonesianCatalogSeeder extends Seeder
             $katRumput->update([
                 'category_name' => 'Pemotongan Rumput',
                 'description' => 'Perawatan halaman rumput, taman rumah, dan pembersihan semak.',
+                'image_path' => $katRumput->image_path ?: 'service-categories/service_lawn_mowing.jpg',
             ]);
         } else {
             $katRumput = ServiceCategory::firstOrCreate(
                 ['category_name' => 'Pemotongan Rumput'],
-                ['description' => 'Perawatan halaman rumput, taman rumah, dan pembersihan semak.', 'is_active' => true]
+                [
+                    'description' => 'Perawatan halaman rumput, taman rumah, dan pembersihan semak.',
+                    'image_path' => 'service-categories/service_lawn_mowing.jpg',
+                    'is_active' => true,
+                ]
             );
+            if (!$katRumput->image_path) {
+                $katRumput->update(['image_path' => 'service-categories/service_lawn_mowing.jpg']);
+            }
         }
 
         $katPohon = ServiceCategory::where('category_name', 'Perawatan Pohon')->first();
@@ -46,12 +62,20 @@ class IndonesianCatalogSeeder extends Seeder
             $katPohon->update([
                 'category_name' => 'Pemangkasan Pohon',
                 'description' => 'Pemangkasan dahan, perapian pohon hias, dan angkut ranting.',
+                'image_path' => $katPohon->image_path ?: 'service-categories/service_tree_trimming.jpg',
             ]);
         } else {
             $katPohon = ServiceCategory::firstOrCreate(
                 ['category_name' => 'Pemangkasan Pohon'],
-                ['description' => 'Pemangkasan dahan, perapian pohon hias, dan angkut ranting.', 'is_active' => true]
+                [
+                    'description' => 'Pemangkasan dahan, perapian pohon hias, dan angkut ranting.',
+                    'image_path' => 'service-categories/service_tree_trimming.jpg',
+                    'is_active' => true,
+                ]
             );
+            if (!$katPohon->image_path) {
+                $katPohon->update(['image_path' => 'service-categories/service_tree_trimming.jpg']);
+            }
         }
 
         // Ubah 3 jasa awal ke Bahasa Indonesia
@@ -77,8 +101,9 @@ class IndonesianCatalogSeeder extends Seeder
         $rumahKecil = PropertySize::where('size_name', 'Rumah Kecil')->first();
         $rumahSedang = PropertySize::where('size_name', 'Rumah Sedang')->first();
         $rumahBesar = PropertySize::where('size_name', 'Rumah Besar')->first();
-        $aptStudio = PropertySize::where('size_name', 'Apartemen Studio')->first();
-        $apt2Kamar = PropertySize::where('size_name', 'Apartemen 2 Kamar')->first();
+        $aptKecil = PropertySize::where('size_name', 'Apartemen Kecil')->first();
+        $aptSedang = PropertySize::where('size_name', 'Apartemen Sedang')->first();
+        $aptBesar = PropertySize::where('size_name', 'Apartemen Besar')->first();
 
         // Tambahan layanan katalog agar tiap kategori punya banyak variasi pilihan
         $extraServices = [
@@ -92,8 +117,9 @@ class IndonesianCatalogSeeder extends Seeder
                     [$rumahKecil, 75000],
                     [$rumahSedang, 110000],
                     [$rumahBesar, 150000],
-                    [$aptStudio, 65000],
-                    [$apt2Kamar, 95000],
+                    [$aptKecil, 65000],
+                    [$aptSedang, 95000],
+                    [$aptBesar, 130000],
                 ],
             ],
             [
@@ -105,8 +131,9 @@ class IndonesianCatalogSeeder extends Seeder
                     [$rumahKecil, 80000],
                     [$rumahSedang, 115000],
                     [$rumahBesar, 160000],
-                    [$aptStudio, 70000],
-                    [$apt2Kamar, 100000],
+                    [$aptKecil, 70000],
+                    [$aptSedang, 100000],
+                    [$aptBesar, 135000],
                 ],
             ],
             [
@@ -118,8 +145,9 @@ class IndonesianCatalogSeeder extends Seeder
                     [$rumahKecil, 95000],
                     [$rumahSedang, 135000],
                     [$rumahBesar, 185000],
-                    [$aptStudio, 85000],
-                    [$apt2Kamar, 120000],
+                    [$aptKecil, 85000],
+                    [$aptSedang, 120000],
+                    [$aptBesar, 160000],
                 ],
             ],
             [
@@ -131,8 +159,9 @@ class IndonesianCatalogSeeder extends Seeder
                     [$rumahKecil, 90000],
                     [$rumahSedang, 130000],
                     [$rumahBesar, 175000],
-                    [$aptStudio, 80000],
-                    [$apt2Kamar, 115000],
+                    [$aptKecil, 80000],
+                    [$aptSedang, 115000],
+                    [$aptBesar, 155000],
                 ],
             ],
 
