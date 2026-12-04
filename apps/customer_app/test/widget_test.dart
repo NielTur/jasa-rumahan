@@ -12,6 +12,7 @@ import 'package:customer_app/service/order_history_service.dart';
 import 'package:customer_app/theme/app_theme.dart';
 import 'package:customer_app/ui/account_page.dart';
 import 'package:customer_app/ui/booking_page.dart';
+import 'package:customer_app/ui/main_navigation_page.dart';
 import 'package:customer_app/ui/order_detail_page.dart';
 import 'package:customer_app/ui/order_tracking_page.dart';
 import 'package:customer_app/ui/widgets/catalog_widgets.dart';
@@ -257,6 +258,19 @@ class FakeOrderActionService extends CustomerOrderActionService {
 
     historyService.currentOrder = updated;
     return updated;
+  }
+}
+
+class FakeMutableOrderHistoryService extends OrderHistoryService {
+  FakeMutableOrderHistoryService(this.orders);
+
+  List<Map<String, dynamic>> orders;
+  int getOrdersCalls = 0;
+
+  @override
+  Future<List<Map<String, dynamic>>> getOrders() async {
+    getOrdersCalls++;
+    return orders.map((item) => Map<String, dynamic>.from(item)).toList();
   }
 }
 
@@ -1018,6 +1032,56 @@ void main() {
       final dialogSize = tester.getSize(dialogFinder);
       expect(buttonSize.width, lessThan(dialogSize.width * 0.6));
       expect(buttonSize.height, lessThanOrEqualTo(48));
+    },
+  );
+
+  testWidgets(
+    'Tab Akun otomatis memuat ulang riwayat pesanan terbaru saat berpindah tab',
+    (tester) async {
+      await AppFormatters.initialize();
+      await UserInfo.saveToken('dummy-customer-token');
+
+      final historyService = FakeMutableOrderHistoryService([
+        {
+          'order_code': 'JR-BC424V46',
+          'order_status': 'cancelled',
+          'scheduled_at': '2026-12-13T09:00:00+07:00',
+          'service': {'service_name': 'Bersih Rumah Menyeluruh'},
+          'property_size': {'size_name': 'Rumah Kecil'},
+          'pricing': {'total_price': 175000},
+        },
+      ]);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: MainNavigationPage(
+            catalogService: FakeCatalogService(),
+            authService: FakeAuthService(),
+            addressService: FakeCustomerAddressService(),
+            orderHistoryService: historyService,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Pesanan baru masuk setelah aplikasi berjalan (mis. selesai dari tab lain).
+      historyService.orders.insert(0, {
+        'order_code': 'JR-AVP8Q2B5',
+        'order_status': 'completed',
+        'scheduled_at': '2026-12-06T10:00:00+07:00',
+        'service': {'service_name': 'Bersih Rumah Menyeluruh'},
+        'property_size': {'size_name': 'Rumah Kecil'},
+        'pricing': {'total_price': 100000},
+      });
+
+      // Berpindah ke tab Akun harus otomatis memicu refresh dan menampilkan pesanan baru.
+      await tester.tap(find.text('Akun'));
+      await tester.pumpAndSettle();
+
+      expect(historyService.getOrdersCalls, greaterThanOrEqualTo(2));
+      expect(find.textContaining('#JR-AVP8Q2B5'), findsOneWidget);
+      expect(find.textContaining('#JR-BC424V46'), findsOneWidget);
     },
   );
 }

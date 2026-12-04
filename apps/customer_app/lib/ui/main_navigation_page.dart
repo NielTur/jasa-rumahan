@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:core/core.dart';
 
+import '../service/auth_service.dart';
 import '../service/catalog_service.dart';
+import '../service/customer_address_service.dart';
+import '../service/order_history_service.dart';
 import 'account_page.dart';
 import 'home_page.dart';
 import 'order_detail_page.dart';
@@ -9,8 +12,17 @@ import 'orders_page.dart';
 
 class MainNavigationPage extends StatefulWidget {
   final CatalogService? catalogService;
+  final AuthService? authService;
+  final CustomerAddressService? addressService;
+  final OrderHistoryService? orderHistoryService;
 
-  const MainNavigationPage({super.key, this.catalogService});
+  const MainNavigationPage({
+    super.key,
+    this.catalogService,
+    this.authService,
+    this.addressService,
+    this.orderHistoryService,
+  });
 
   @override
   State<MainNavigationPage> createState() => _MainNavigationPageState();
@@ -19,10 +31,12 @@ class MainNavigationPage extends StatefulWidget {
 class _MainNavigationPageState extends State<MainNavigationPage> {
   int _selectedIndex = 0;
   int _ordersRefreshKey = 0;
+  int _accountRefreshKey = 0;
 
   Future<void> _handleOrderCreated(OrderResult result) async {
     setState(() {
       _ordersRefreshKey++;
+      _accountRefreshKey++;
       _selectedIndex = 1;
     });
 
@@ -39,6 +53,7 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
     if (!mounted) return;
     setState(() {
       _ordersRefreshKey++;
+      _accountRefreshKey++;
     });
   }
 
@@ -50,7 +65,16 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
         onOrderCreated: _handleOrderCreated,
       ),
       OrdersPage(refreshKey: _ordersRefreshKey),
-      const AccountPage(),
+      AccountPage(
+        refreshKey: _accountRefreshKey,
+        onAuthChanged: () {
+          if (!mounted) return;
+          setState(() => _ordersRefreshKey++);
+        },
+        authService: widget.authService,
+        addressService: widget.addressService,
+        orderHistoryService: widget.orderHistoryService,
+      ),
     ];
 
     return Scaffold(
@@ -62,6 +86,8 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
             _selectedIndex = index;
             if (index == 1) {
               _ordersRefreshKey++;
+            } else if (index == 2) {
+              _accountRefreshKey++;
             }
           });
         },

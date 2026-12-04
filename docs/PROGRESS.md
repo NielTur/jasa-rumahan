@@ -8,9 +8,9 @@
 | Item | Isi |
 |---|---|
 | Fase aktif | Alur Penuh Customer–Mitra (D-25) + Revisi Dosen (CR-17..CR-19) + Revisi Kelompok & UI/UX Terpadu 3 Role (CR-20..CR-37) |
-| Terakhir diperbarui | 2 Des 2026 |
-| Branch kerja | `feat/flutter-unified` |
-| Selesai di sesi ini | **Revisi Polish Mobile CustAPP, MitraAPP & Standarisasi Ukuran Apartemen (CR-37):** (1) Backend (`2026_12_02_200001_standardize_apartment_property_sizes`, `MasterDataSeeder`, `IndonesianCatalogSeeder`): migrasi non-destruktif & idempoten pada DB dev `jasa_rumahan` (DONE, 6 order dev utuh) menstandarkan Apartemen ke `Apartemen Kecil` (15–35 m²), `Apartemen Sedang` (36–65 m²), dan `Apartemen Besar` (66–150 m²) beserta 15 baris `service_prices` aktif untuk 5 layanan indoor. (2) CustAPP (`apps/customer_app/lib/ui/booking_page.dart`, `widget_test.dart`): tombol info `(i)` + dialog `Panduan Ukuran Properti` (6 ukuran Rumah & Apartemen, `FilledButton` kompak `Mengerti`), perbaikan ukuran tombol `Lanjut ke Pembayaran` utuh tanpa ellipsis/overflow pada layar 360px di dalam bottom bar, penghapusan suffix teks `· Pilih layanan`/`· Pilih ukuran` di bottom bar, serta warning SnackBar amber (`Icons.warning_amber_rounded`) saat klik sebelum lengkap. (3) MitraAPP (`main_navigation_page.dart`, `dashboard_page.dart`, `order_detail_page.dart`, `mitra_wave2_test.dart`): ganti pill raksasa AppBar menjadi ikon lonceng kompak + badge angka merah (`AppColors.coralDanger`), serta kartu ajakan interaktif `Lihat Tawaran Masuk` di `Tugas Aktif Saat Ini` saat ada tawaran menunggu + auto-refresh setelah terima order. Verifikasi penuh hijau: `php artisan config:clear`, PHPUnit **166 passed (1496 assertions, 443.61s)**, `dart analyze` (`core`, `customer_app`, `mitra_app`) **No issues found!**, `flutter test --no-pub` (`packages/core` **19/19**, `apps/customer_app` **15/15**, `apps/mitra_app` **12/12**), scan rahasia G-9 **0 temuan** |
+| Terakhir diperbarui | 4 Des 2026 |
+| Branch kerja | `main` |
+| Selesai di sesi ini | **Fix Sinkronisasi Riwayat Pesanan di Tab `Akun` CustAPP:** `MainNavigationPage` (`apps/customer_app/lib/ui/main_navigation_page.dart`) sebelumnya hanya mengirim `refreshKey` ke `OrdersPage` dan tidak pernah menyegarkan `AccountPage` di dalam `IndexedStack`, sehingga pesanan baru (seperti `#JR-AVP8Q2B5`) tampil di tab `Pesanan` tetapi tidak muncul di `RIWAYAT PESANAN` tab `Akun`. Diperbaiki dengan menambahkan `refreshKey` + `didUpdateWidget` silent refresh + tombol muat ulang kecil di `AccountPage` (`apps/customer_app/lib/ui/account_page.dart`), menaikkan `_accountRefreshKey` setiap kali pesanan dibuat/kembali dari detail dan saat berpindah ke tab `Akun`, serta callback `onAuthChanged` untuk menyinkronkan tab `Pesanan` saat login/logout. Verifikasi: `dart-mcp-server analyze_files` (`apps/customer_app`) **No errors**, `run_tests` (`apps/customer_app`) **16/16 passed** |
 | Cara menjalankan | Jalankan `powershell -ExecutionPolicy Bypass -File scripts/start-demo.ps1` dari root repo `jasa-rumahan-flutter` |
 
 ## Versi terpasang (isi dari output perintah, jangan menebak)
@@ -24,6 +24,17 @@
 | Dio, shared_preferences, intl, webview_flutter (`pubspec.lock`) | terpasang di `packages/core` & masing-masing app |
 
 ## Log sesi (terbaru di atas)
+
+### 2026-12-04 · Fix Auto-Refresh Riwayat Pesanan di Tab `Akun` CustAPP
+
+- AI: Antigravity · Fase: Bugfix Pasca-Merge `main`
+- Selesai:
+  - **Root cause:** `MainNavigationPage` memakai `IndexedStack` dan hanya mengoper `refreshKey` ke `OrdersPage`, tidak ke `AccountPage` (`const AccountPage()`), sehingga `AccountPage` hanya memuat riwayat satu kali saat startup dan tetap menampilkan data lama setelah pesanan baru dibuat/selesai.
+  - **Perbaikan (`apps/customer_app/lib/ui/account_page.dart`, `apps/customer_app/lib/ui/main_navigation_page.dart`, `apps/customer_app/test/widget_test.dart`):** menambah `refreshKey` + `didUpdateWidget` silent refresh + anti-race `_loadRequestId` + tombol muat ulang kecil di header `RIWAYAT PESANAN` pada `AccountPage`; menaikkan `_accountRefreshKey` di `MainNavigationPage` saat pesanan baru dibuat, setelah kembali dari `OrderDetailPage`, dan setiap mengetuk tab `Akun` (`index == 2`), serta menambah `onAuthChanged` untuk menyinkronkan tab `Pesanan` saat login/logout.
+  - **Verifikasi:** `dart-mcp-server analyze_files` (`apps/customer_app`) -> **No errors**; `run_tests` (`apps/customer_app`) -> **16/16 passed** (termasuk tes regresi baru `Tab Akun otomatis memuat ulang riwayat pesanan terbaru saat berpindah tab`).
+- Keputusan baru: tidak ada perubahan skema/kontrak API.
+- Bug diketahui: (kosong pada automated tests; perlu Hot Restart `R` di terminal Flutter CustAPP untuk uji manual di browser).
+- Berikutnya: uji manual di CustAPP setelah Hot Restart `R` lalu commit & push jika ingin disinkronkan ke `origin/main`.
 
 ### 2026-12-02 (Wave 3) · Standarisasi Ukuran Apartemen (Kecil/Sedang/Besar), Polish Mobile CustAPP & UX Notifikasi/Tawaran MitraAPP (CR-37)
 

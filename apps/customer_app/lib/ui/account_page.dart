@@ -14,12 +14,16 @@ import 'order_tracking_sections.dart';
 
 /// Halaman Akun & Riwayat Saya (Mockup AI Studio: profil member, daftar alamat tersimpan, & riwayat pesanan).
 class AccountPage extends StatefulWidget {
+  final int refreshKey;
+  final VoidCallback? onAuthChanged;
   final AuthService? authService;
   final CustomerAddressService? addressService;
   final OrderHistoryService? orderHistoryService;
 
   const AccountPage({
     super.key,
+    this.refreshKey = 0,
+    this.onAuthChanged,
     this.authService,
     this.addressService,
     this.orderHistoryService,
@@ -39,6 +43,8 @@ class _AccountPageState extends State<AccountPage> {
   List<Map<String, dynamic>> _orders = [];
 
   bool _isLoading = true;
+  bool _isRefreshingOrders = false;
+  int _loadRequestId = 0;
   String? _errorMessage;
 
   @override
@@ -50,36 +56,59 @@ class _AccountPageState extends State<AccountPage> {
     _loadProfile();
   }
 
-  Future<void> _loadProfile() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
+  @override
+  void didUpdateWidget(covariant AccountPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshKey != widget.refreshKey) {
+      _loadProfile(silent: _profile != null);
+    }
+  }
+
+  Future<void> _loadProfile({bool silent = false}) async {
+    final requestId = ++_loadRequestId;
+
+    if (silent) {
+      setState(() {
+        _isRefreshingOrders = true;
+        _errorMessage = null;
+      });
+    } else {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    }
 
     try {
       final token = await UserInfo.getToken();
+      if (!mounted || requestId != _loadRequestId) return;
 
       if (token == null || token.isEmpty) {
-        if (!mounted) return;
         setState(() {
           _profile = null;
           _addresses = [];
           _orders = [];
           _isLoading = false;
+          _isRefreshingOrders = false;
         });
         return;
       }
 
       final profile = await _authService.getProfile();
-      if (!mounted) return;
+      if (!mounted || requestId != _loadRequestId) return;
 
-      List<CustomerAddress> loadedAddresses = [];
-      List<Map<String, dynamic>> loadedOrders = [];
+      final isSameUser = _profile?.userId == profile.userId;
+      List<CustomerAddress> loadedAddresses = isSameUser
+          ? List<CustomerAddress>.from(_addresses)
+          : [];
+      List<Map<String, dynamic>> loadedOrders = isSameUser
+          ? List<Map<String, dynamic>>.from(_orders)
+          : [];
 
       try {
         loadedAddresses = await _addressService.getAddresses();
       } catch (_) {
-        if (profile.primaryAddress != null) {
+        if (loadedAddresses.isEmpty && profile.primaryAddress != null) {
           loadedAddresses = [profile.primaryAddress!];
         }
       }
@@ -88,15 +117,16 @@ class _AccountPageState extends State<AccountPage> {
         loadedOrders = await _orderHistoryService.getOrders();
       } catch (_) {}
 
-      if (!mounted) return;
+      if (!mounted || requestId != _loadRequestId) return;
       setState(() {
         _profile = profile;
         _addresses = loadedAddresses;
         _orders = loadedOrders;
         _isLoading = false;
+        _isRefreshingOrders = false;
       });
     } on ApiException catch (e) {
-      if (!mounted) return;
+      if (!mounted || requestId != _loadRequestId) return;
 
       if (e.statusCode == 401 || e.statusCode == 403) {
         await UserInfo.clearToken();
@@ -105,18 +135,25 @@ class _AccountPageState extends State<AccountPage> {
           _addresses = [];
           _orders = [];
           _isLoading = false;
+          _isRefreshingOrders = false;
         });
       } else {
         setState(() {
-          _errorMessage = e.message;
+          if (!silent) {
+            _errorMessage = e.message;
+          }
           _isLoading = false;
+          _isRefreshingOrders = false;
         });
       }
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || requestId != _loadRequestId) return;
       setState(() {
-        _errorMessage = 'Tidak dapat mengambil data profil.';
+        if (!silent) {
+          _errorMessage = 'Tidak dapat mengambil data profil.';
+        }
         _isLoading = false;
+        _isRefreshingOrders = false;
       });
     }
   }
@@ -128,6 +165,7 @@ class _AccountPageState extends State<AccountPage> {
     );
 
     if (result == true && mounted) {
+      widget.onAuthChanged?.call();
       await _loadProfile();
     }
   }
@@ -139,6 +177,7 @@ class _AccountPageState extends State<AccountPage> {
     );
 
     if (result == true && mounted) {
+      widget.onAuthChanged?.call();
       await _loadProfile();
     }
   }
@@ -191,6 +230,7 @@ class _AccountPageState extends State<AccountPage> {
       _addresses = [];
       _orders = [];
     });
+    widget.onAuthChanged?.call();
 
     ScaffoldMessenger.of(
       context,
@@ -398,6 +438,26 @@ class _AccountPageState extends State<AccountPage> {
                 color: AppColors.mutedStone,
               ),
             ),
+            const Spacer(),
+            if (_isRefreshingOrders)
+              const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            else
+              IconButton(
+                onPressed: () => _loadProfile(silent: true),
+                tooltip: 'Muat ulang riwayat',
+                icon: const Icon(
+                  Icons.refresh_rounded,
+                  size: 18,
+                  color: AppColors.forestDeep,
+                ),
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                padding: EdgeInsets.zero,
+              ),
           ],
         ),
         const SizedBox(height: 10),
