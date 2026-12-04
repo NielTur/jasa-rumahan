@@ -29,7 +29,7 @@
             <div class="mb-3">
                 <label for="phone" class="form-label">Nomor telepon</label>
                 <input type="text" id="phone" name="phone" value="{{ old('phone') }}"
-                    placeholder="Contoh: 081200000001"
+                    placeholder="Contoh: 081000000000"
                     class="form-control hc-mono @error('phone') is-invalid @enderror" autocomplete="username"
                     autofocus required>
                 @error('phone')

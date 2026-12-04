@@ -189,6 +189,93 @@
         </div>
     </div>
 
+    @if ($order->mitra_id)
+        @php
+            $bisaKirimPengingat = in_array(
+                $order->order_status,
+                \App\Services\MitraReminderService::MANUAL_ALLOWED_STATUSES,
+                true
+            );
+            $labelTipePengingat = [
+                \App\Models\MitraNotification::TYPE_H1 => ['label' => 'H-1', 'badge' => 'info'],
+                \App\Models\MitraNotification::TYPE_TODAY => ['label' => 'Hari-H 08:00', 'badge' => 'warning'],
+                \App\Models\MitraNotification::TYPE_MANUAL => ['label' => 'Simulasi Admin', 'badge' => 'primary'],
+            ];
+        @endphp
+        <div class="card mb-3">
+            <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <span>Pengingat Jadwal Mitra</span>
+                @if ($bisaKirimPengingat)
+                    <form method="POST" action="{{ route('admin.orders.send-reminder', ['id' => $order->id]) }}" class="m-0">
+                        @csrf
+                        <button type="submit" class="btn btn-primary btn-sm fw-semibold d-inline-flex align-items-center gap-1">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                                <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                            </svg>
+                            Simulasi Kirim Pengingat ke Mitra
+                        </button>
+                    </form>
+                @endif
+            </div>
+            <div class="card-body pb-2">
+                <p class="small mb-3" style="color: var(--hc-muted);">
+                    Sistem otomatis mengirim pengingat jadwal <strong>H-1</strong> dan <strong>Hari-H pukul 08:00 WIB</strong>
+                    untuk pesanan terkonfirmasi. Admin juga dapat menekan tombol simulasi untuk menguji notifikasi langsung di MitraAPP.
+                </p>
+            </div>
+            <div class="table-responsive">
+                <table class="table align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Tipe</th>
+                            <th>Pesan Pengingat</th>
+                            <th>Waktu Kirim</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse ($order->mitraNotifications as $notif)
+                            @php
+                                $metaTipe = $labelTipePengingat[$notif->type] ?? ['label' => $notif->type, 'badge' => 'neutral'];
+                            @endphp
+                            <tr>
+                                <td>
+                                    <span class="hc-badge hc-badge-{{ $metaTipe['badge'] }}">
+                                        {{ $metaTipe['label'] }}
+                                    </span>
+                                </td>
+                                <td>
+                                    <div class="fw-semibold small">{{ $notif->title }}</div>
+                                    <div class="small" style="color: var(--hc-muted);">{{ $notif->body }}</div>
+                                </td>
+                                <td class="hc-mono small text-nowrap">
+                                    {{ $notif->created_at->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB
+                                </td>
+                                <td class="text-nowrap">
+                                    @if ($notif->read_at)
+                                        <span class="hc-badge hc-badge-success">Sudah dibaca</span>
+                                        <div class="hc-mono mt-1" style="font-size: 0.72rem; color: var(--hc-muted);">
+                                            {{ $notif->read_at->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB
+                                        </div>
+                                    @else
+                                        <span class="hc-badge hc-badge-warning">Belum dibaca</span>
+                                    @endif
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="4" class="text-center py-4 small" style="color: var(--hc-muted);">
+                                    Belum ada pengingat jadwal yang dikirim untuk pesanan ini.
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    @endif
+
     <div class="card">
         <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
             <span>Bukti Foto Pekerjaan Mitra</span>

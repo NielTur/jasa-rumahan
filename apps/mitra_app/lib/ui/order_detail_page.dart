@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:core/core.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../service/mitra_order_service.dart';
 import '../theme/app_colors.dart';
@@ -545,6 +546,47 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
     );
   }
 
+  Future<void> _callCustomer(String phone) async {
+    final dialNumber = phone.trim().replaceAll(RegExp(r'[^0-9+]'), '');
+    if (dialNumber.isEmpty) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Nomor telepon customer belum tersedia.')),
+        );
+      return;
+    }
+
+    final uri = Uri(scheme: 'tel', path: dialNumber);
+    try {
+      final launched = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!mounted) return;
+      if (!launched) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Perangkat ini tidak mendukung panggilan telepon langsung.',
+              ),
+            ),
+          );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Tidak dapat membuka aplikasi telepon di perangkat ini.'),
+          ),
+        );
+    }
+  }
+
   Widget _buildCustomerAndChatCard(MitraOrder order) {
     return Card(
       child: Padding(
@@ -552,23 +594,9 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text(
-                    order.customerName,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                ),
-                Text(
-                  order.customerPhone,
-                  style: AppTheme.mono(
-                    fontSize: 12,
-                    color: AppColors.mutedStone,
-                  ),
-                ),
-              ],
+            Text(
+              order.customerName,
+              style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 8),
             Row(
@@ -603,28 +631,54 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
               ),
             ],
             const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.tonalIcon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.mintTint,
-                  foregroundColor: AppColors.forestDeep,
-                  minimumSize: const Size.fromHeight(46),
-                ),
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => MitraChatPage(
-                        orderCode: order.orderCode,
-                        customerName: order.customerName,
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.charcoalSlate,
+                      backgroundColor: Colors.white,
+                      side: const BorderSide(color: AppColors.borderHairline),
+                      minimumSize: const Size.fromHeight(46),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
                       ),
                     ),
-                  );
-                },
-                icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
-                label: const Text('Chat Customer di Aplikasi'),
-              ),
+                    onPressed: () => _callCustomer(order.customerPhone),
+                    icon: const Icon(Icons.call_outlined, size: 18),
+                    label: const Text('Telepon', maxLines: 1, softWrap: false),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.mintTint,
+                      foregroundColor: AppColors.forestDeep,
+                      minimumSize: const Size.fromHeight(46),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => MitraChatPage(
+                            orderCode: order.orderCode,
+                            customerName: order.customerName,
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(
+                      Icons.chat_bubble_outline_rounded,
+                      size: 18,
+                    ),
+                    label: const Text('Chat', maxLines: 1, softWrap: false),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

@@ -57,6 +57,11 @@ class MitraProfile extends Model
         return $this->hasMany(Rating::class, 'mitra_id');
     }
 
+    public function notifications(): HasMany
+    {
+        return $this->hasMany(MitraNotification::class, 'mitra_id')->orderByDesc('id');
+    }
+
     // URL publik foto profil mitra lewat /api/* agar bebas CORS di Flutter Web & bebas symlink di Windows.
     public function photoUrl(?Request $request = null): ?string
     {

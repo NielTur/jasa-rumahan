@@ -17,6 +17,7 @@ class AdminOrderService
     public function __construct(
         private OrderStatusService $status,
         private OrderExpiryService $expiry,
+        private MitraReminderService $reminders,
     ) {
     }
 
@@ -47,7 +48,19 @@ class AdminOrderService
             'mitra.user',
             'payments',
             'statusHistories.changedBy',
+            'mitraNotifications',
         ]);
+    }
+
+    /**
+     * Simulasi manual pengingat jadwal ke Mitra dari Panel Admin (CR-38).
+     */
+    public function sendManualReminder(int $orderId, User $admin): Order
+    {
+        $order = Order::findOrFail($orderId);
+        $this->reminders->sendManualReminder($order, $admin);
+
+        return $order;
     }
 
     /**

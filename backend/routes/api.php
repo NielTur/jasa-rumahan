@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\CatalogController;
 use App\Http\Controllers\Api\CustomerAddressController;
 use App\Http\Controllers\Api\Dev\SimulatePaidController;
 use App\Http\Controllers\Api\Mitra\AvailabilityController;
+use App\Http\Controllers\Api\Mitra\NotificationController as MitraNotificationController;
 use App\Http\Controllers\Api\Mitra\OfferController;
 use App\Http\Controllers\Api\Mitra\OrderController as MitraOrderController;
 use App\Http\Controllers\Api\Mitra\OrderMessageController as MitraOrderMessageController;
@@ -84,6 +85,10 @@ Route::middleware(['auth:sanctum', 'role:mitra'])->prefix('mitra')->group(functi
     Route::get('offers', [OfferController::class, 'index']);
     Route::post('offers/{attempt_id}/accept', [OfferController::class, 'accept'])->whereNumber('attempt_id');
     Route::post('offers/{attempt_id}/reject', [OfferController::class, 'reject'])->whereNumber('attempt_id');
+
+    Route::get('notifications', [MitraNotificationController::class, 'index']);
+    Route::post('notifications/read-all', [MitraNotificationController::class, 'readAll']);
+    Route::post('notifications/{id}/read', [MitraNotificationController::class, 'read'])->whereNumber('id');
 
     Route::get('orders', [MitraOrderController::class, 'index']);
     Route::get('orders/{order_code}', [MitraOrderController::class, 'show']);

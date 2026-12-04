@@ -138,6 +138,9 @@ Guest: `order_code` + `phone` dikirim di setiap request (stateless), dengan thro
 | GET       | `/mitra/offers`                     | penawaran berstatus `offered` (+ `services[]` untuk multi-jasa CR-34; tanpa telepon/alamat lengkap D-12; memicu handoff aman bila order tertahan di akun demo offline CR-35) |
 | POST      | `/mitra/offers/{attempt_id}/accept` | 409 jika sudah diambil/kedaluwarsa/bentrok                                    |
 | POST      | `/mitra/offers/{attempt_id}/reject` |                                                                               |
+| GET       | `/mitra/notifications`              | daftar 30 pengingat jadwal terbaru + `unread_count` (memicu lazy dispatch H-1 & Hari-H ≥ 08:00 WIB, CR-38) |
+| POST      | `/mitra/notifications/{id}/read`    | tandai 1 pengingat milik Mitra sudah dibaca (`404` jika bukan miliknya) → `{ id, read_at, is_read, unread_count }` (CR-38) |
+| POST      | `/mitra/notifications/read-all`     | tandai semua pengingat unread milik Mitra sudah dibaca → `{ updated_count, unread_count: 0 }` (CR-38) |
 | GET       | `/mitra/orders?status=`             | pesanan yang ditugaskan (paginasi)                                            |
 | GET       | `/mitra/orders/{order_code}`        | detail (alamat lengkap + telepon customer tampil di sini)                     |
 | POST      | `/mitra/orders/{order_code}/depart` | `confirmed → on_the_way`                                                      |
@@ -198,7 +201,7 @@ Jadwal mitra dianggap terpakai sejak `waiting_payment` sampai `completed`/`cance
 
 ## 8. Admin (Laravel Blade, bukan API)
 
-Rute web di bawah `/admin` (guard `web`): `login`, `dashboard` (+ `GET /admin/dashboard/export` untuk unduh Excel `.xlsx`), dan pengelolaan `users`, `mitra`, `service-categories` (termasuk upload foto kategori), `services` (termasuk penentuan harga per ukuran properti inline), `property-types`, `property-sizes`, `orders` (+ `GET /admin/orders/{id}/report-photo` untuk foto bukti kerja mitra), serta `payments` (CR-30). Menu `Harga Jasa` dan `Add-on` dilepas dari sidebar Admin. Fitur `DELETE` tersedia namun tetap patuh B-12: data master/akun yang sudah terpakai transaksi atau masih punya relasi anak ditolak dengan pesan error dan diarahkan memakai tombol `Nonaktifkan`.
+Rute web di bawah `/admin` (guard `web`): `login`, `dashboard` (+ `GET /admin/dashboard/export` untuk unduh Excel `.xlsx`), dan pengelolaan `users`, `mitra`, `service-categories` (termasuk upload foto kategori), `services` (termasuk penentuan harga per ukuran properti inline), `property-types`, `property-sizes`, `orders` (+ `GET /admin/orders/{id}/report-photo` untuk foto bukti kerja mitra, serta `POST /admin/orders/{id}/send-reminder` untuk tombol `Simulasi Kirim Pengingat ke Mitra` & kartu riwayat `Pengingat Jadwal Mitra` di `/admin/orders/{id}`, CR-38), serta `payments` (CR-30). Menu `Harga Jasa` dan `Add-on` dilepas dari sidebar Admin. Fitur `DELETE` tersedia namun tetap patuh B-12: data master/akun yang sudah terpakai transaksi atau masih punya relasi anak ditolak dengan pesan error dan diarahkan memakai tombol `Nonaktifkan`.
 
 ## 9. Command terjadwal
 
@@ -207,6 +210,7 @@ Rute web di bawah `/admin` (guard `web`): `login`, `dashboard` (+ `GET /admin/da
 | `orders:process-expired-offers` | tandai attempt `expired` lalu tawarkan ke mitra berikutnya atau batalkan | tiap menit |
 | `payments:expire-pending`       | `pending` yang lewat `expired_at` → `expired`; order → `cancelled`       | tiap menit |
 | `orders:auto-complete`          | `mitra_completed` yang lewat N jam → `completed`                         | tiap jam   |
+| `mitra:send-schedule-reminders` | buat notifikasi pengingat jadwal H-1 & Hari-H ≥ 08:00 WIB untuk order `confirmed` (idempoten, CR-38) | tiap 15 menit |
 
 Logika yang sama dipanggil secara lazy dari endpoint baca (B-15).
 
@@ -369,3 +373,33 @@ Error bisnis (401, 403, 404, 409, 422 dari service) hanya punya `success` dan `m
 - `POST /customer/addresses` dan `PUT /customer/addresses/{id}` menerima `label` (`Rumah` | `Apartemen`), `province`, `city`, `full_address`, `address_notes?`, `is_primary?`.
 - `PUT /mitra/services` membatasi maksimal **5** layanan aktif per mitra (`422` jika `service_ids` melebihi 5 item).
 - `POST /orders` menerima `scheduled_at` fleksibel pada rentang operasional `08:00–20:00 WIB` (jam kedatangan `08:00–18:00 WIB` untuk durasi pengerjaan ± 120 menit).
+
+### 10.8 Notifikasi Pengingat Jadwal Mitra (CR-38)
+
+- `GET /mitra/notifications` → 200 (`auth:sanctum` + `role:mitra`, memicu lazy dispatch H-1 & Hari-H ≥ 08:00 WIB untuk Mitra tersebut):
+  ```json
+  {
+    "success": true,
+    "message": "OK",
+    "data": {
+      "unread_count": 1,
+      "items": [
+        {
+          "id": 12,
+          "order_code": "JR-7K2M9QXD",
+          "type": "schedule_reminder_manual",
+          "title": "Pengingat Jadwal · #JR-7K2M9QXD",
+          "body": "Jadwal 05 Des 2026, 10:00 WIB: layanan Bersih Rumah Menyeluruh untuk Budi. Simulasi pengingat dari Admin.",
+          "triggered_by": "admin",
+          "scheduled_at": "2026-12-05T10:00:00+07:00",
+          "read_at": null,
+          "is_read": false,
+          "created_at": "2026-12-04T16:20:00+07:00"
+        }
+      ]
+    }
+  }
+  ```
+- Nilai `type`: `schedule_reminder_h1` (otomatis H-1, idempoten per `order_id`), `schedule_reminder_today` (otomatis Hari-H ≥ 08:00 WIB, idempoten per `order_id`), dan `schedule_reminder_manual` (simulasi Admin melalui `POST /admin/orders/{id}/send-reminder`, boleh dipicu berulang untuk demo pada status `confirmed`, `on_the_way`, `arrived`, `in_progress`).
+- `POST /mitra/notifications/{id}/read` → `data: { "id": 12, "read_at": "2026-12-04T16:21:00+07:00", "is_read": true, "unread_count": 0 }` (`404` jika tidak ditemukan / milik Mitra lain).
+- `POST /mitra/notifications/read-all` → `data: { "updated_count": 2, "unread_count": 0 }`.

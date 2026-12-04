@@ -2,6 +2,7 @@ import 'package:core/core.dart';
 import 'package:flutter/material.dart';
 
 import '../service/dashboard_service.dart';
+import '../service/mitra_notification_service.dart';
 import '../service/mitra_offer_service.dart';
 import '../service/mitra_order_service.dart';
 import '../service/mitra_profile_service.dart';
@@ -16,7 +17,7 @@ import 'widgets/incoming_offers_sheet.dart';
 
 /// Navigasi utama Mitra App (3 tab: Beranda | Layanan | Profil):
 /// - AppBar menampilkan ikon lonceng notifikasi ringkas di kanan atas dengan
-///   badge merah angka jumlah tawaran masuk (tanpa pill panjang, Refresh, maupun Logout).
+///   badge merah gabungan (tawaran masuk + pengingat jadwal belum dibaca).
 /// - Logout dipindahkan ke bagian paling bawah halaman Profil Mitra.
 class MainNavigationPage extends StatefulWidget {
   final AuthUser user;
@@ -26,6 +27,7 @@ class MainNavigationPage extends StatefulWidget {
   final MitraOrderService? orderService;
   final MitraProfileService? profileService;
   final MitraServicesService? servicesService;
+  final MitraNotificationService? notificationService;
   final DateTime Function()? nowProvider;
 
   const MainNavigationPage({
@@ -37,6 +39,7 @@ class MainNavigationPage extends StatefulWidget {
     this.orderService,
     this.profileService,
     this.servicesService,
+    this.notificationService,
     this.nowProvider,
   });
 
@@ -45,10 +48,13 @@ class MainNavigationPage extends StatefulWidget {
 }
 
 class _MainNavigationPageState extends State<MainNavigationPage> {
+  late final MitraNotificationService _notificationService;
+
   int _selectedIndex = 0;
   int _incomingOffersCount = 0;
+  int _unreadNotificationsCount = 0;
 
-  /// Tick penyegaran per tab saat tab dipilih atau setelah aksi tawaran.
+  /// Tick penyegaran per tab saat tab dipilih atau setelah aksi notifikasi.
   final List<int> _tabTicks = [0, 0, 0];
 
   /// Lazy-load tab agar saat pertama kali membuka Mitra App tidak menembakkan
@@ -60,6 +66,28 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
     'Layanan Saya',
     'Profil Mitra',
   ];
+
+  int get _totalBadgeCount => _incomingOffersCount + _unreadNotificationsCount;
+
+  @override
+  void initState() {
+    super.initState();
+    _notificationService =
+        widget.notificationService ?? MitraNotificationService();
+    _loadUnreadNotificationsCount();
+  }
+
+  Future<void> _loadUnreadNotificationsCount() async {
+    try {
+      final feed = await _notificationService.getNotifications();
+      if (!mounted) return;
+      if (_unreadNotificationsCount != feed.unreadCount) {
+        setState(() => _unreadNotificationsCount = feed.unreadCount);
+      }
+    } catch (_) {
+      // Kegagalan muat notifikasi bersifat non-blocking agar dashboard tetap aman.
+    }
+  }
 
   void _selectTab(int index) {
     setState(() {
@@ -78,12 +106,18 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
 
   Future<void> _openIncomingOffers() async {
     var refreshedDuringSheet = false;
-    final acceptedOrderCode = await showIncomingOffersSheet(
+    final targetOrderCode = await showIncomingOffersSheet(
       context,
       offerService: widget.offerService,
+      notificationService: _notificationService,
       onOffersCountChanged: (count) {
         if (mounted && _incomingOffersCount != count) {
           setState(() => _incomingOffersCount = count);
+        }
+      },
+      onUnreadNotificationsChanged: (count) {
+        if (mounted && _unreadNotificationsCount != count) {
+          setState(() => _unreadNotificationsCount = count);
         }
       },
       onDataChanged: () {
@@ -95,44 +129,48 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
     if (!mounted) return;
     if (!refreshedDuringSheet) {
       _refreshDashboard();
+      _loadUnreadNotificationsCount();
     }
 
-    if (acceptedOrderCode != null && acceptedOrderCode.isNotEmpty) {
+    if (targetOrderCode != null && targetOrderCode.isNotEmpty) {
       await Navigator.push(
         context,
         MaterialPageRoute(
           builder: (_) => OrderDetailPage(
-            orderCode: acceptedOrderCode,
+            orderCode: targetOrderCode,
             orderService: widget.orderService,
           ),
         ),
       );
-      if (mounted) _refreshDashboard();
+      if (mounted) {
+        _refreshDashboard();
+        _loadUnreadNotificationsCount();
+      }
     }
   }
 
   Widget _buildOffersAppBarAction() {
-    final count = _incomingOffersCount;
-    final hasOffers = count > 0;
+    final count = _totalBadgeCount;
+    final hasBadge = count > 0;
     final badgeLabel = count > 9 ? '9+' : '$count';
 
     return Padding(
       padding: const EdgeInsets.only(right: 6),
       child: IconButton(
         key: const ValueKey('mitra_offers_notif_button'),
-        tooltip: 'Tawaran Masuk',
+        tooltip: 'Tawaran & Pengingat',
         onPressed: _openIncomingOffers,
         icon: Stack(
           clipBehavior: Clip.none,
           children: [
             Icon(
-              hasOffers
+              hasBadge
                   ? Icons.notifications_outlined
                   : Icons.notifications_none_rounded,
               size: 26,
-              color: hasOffers ? AppColors.forestDeep : AppColors.charcoalSlate,
+              color: hasBadge ? AppColors.forestDeep : AppColors.charcoalSlate,
             ),
-            if (hasOffers)
+            if (hasBadge)
               Positioned(
                 right: -5,
                 top: -4,
@@ -178,12 +216,18 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
         orderService: widget.orderService,
         profileService: widget.profileService,
         servicesService: widget.servicesService,
+        notificationService: _notificationService,
         nowProvider: widget.nowProvider,
         onOpenServicesTab: () => _selectTab(1),
         onOpenOffers: _openIncomingOffers,
         onOffersCountChanged: (count) {
           if (mounted && _incomingOffersCount != count) {
             setState(() => _incomingOffersCount = count);
+          }
+        },
+        onUnreadNotificationsChanged: (count) {
+          if (mounted && _unreadNotificationsCount != count) {
+            setState(() => _unreadNotificationsCount = count);
           }
         },
       ),
@@ -199,6 +243,7 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
               onLogout: widget.onLogout,
               profileService: widget.profileService,
               orderService: widget.orderService,
+              nowProvider: widget.nowProvider,
             )
           : const SizedBox.shrink(),
     ];
@@ -215,12 +260,12 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
         destinations: [
           NavigationDestination(
             icon: Badge(
-              isLabelVisible: _incomingOffersCount > 0,
+              isLabelVisible: _totalBadgeCount > 0,
               backgroundColor: AppColors.coralDanger,
               child: const Icon(Icons.home_work_outlined),
             ),
             selectedIcon: Badge(
-              isLabelVisible: _incomingOffersCount > 0,
+              isLabelVisible: _totalBadgeCount > 0,
               backgroundColor: AppColors.coralDanger,
               child: const Icon(Icons.home_work_rounded),
             ),

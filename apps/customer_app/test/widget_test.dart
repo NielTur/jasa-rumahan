@@ -460,10 +460,21 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Sebelum selesai, kartu mitra tampil dengan rating ★ - dan form rating belum muncul.
+      // Sebelum selesai, kartu mitra tampil dengan rating ★ -, tombol Telepon & Chat 1 baris,
+      // tanpa tombol Salin No. HP dan tanpa nomor HP mentah mitra.
       expect(find.text('Andi Pratama'), findsOneWidget);
       expect(find.text('★ -'), findsOneWidget);
       expect(find.text('Beri Rating Mitra'), findsNothing);
+      expect(find.text('Telepon'), findsOneWidget);
+      expect(find.text('Chat'), findsOneWidget);
+      expect(find.text('Salin No. HP'), findsNothing);
+      expect(find.text('Chat Mitra'), findsNothing);
+      expect(find.textContaining('081234567890'), findsNothing);
+
+      final teleponRect = tester.getRect(find.text('Telepon'));
+      final chatRect = tester.getRect(find.text('Chat'));
+      expect((teleponRect.center.dy - chatRect.center.dy).abs(), lessThan(2.0));
+      expect(chatRect.left, greaterThan(teleponRect.right));
 
       // Konfirmasi pekerjaan selesai -> form Beri Rating Mitra langsung muncul.
       await tester.tap(find.text('Konfirmasi Pekerjaan Selesai'));
@@ -529,7 +540,18 @@ void main() {
       expect(find.text('Dewi Lestari'), findsOneWidget);
       expect(find.text('★ 4.5 (2 ulasan)'), findsOneWidget);
       expect(find.text('Beri Rating Mitra'), findsOneWidget);
+      expect(find.text('Telepon'), findsOneWidget);
+      expect(find.text('Chat'), findsOneWidget);
+      expect(find.text('Salin No. HP'), findsNothing);
+      expect(find.textContaining('081355566677'), findsNothing);
 
+      final teleponRect = tester.getRect(find.text('Telepon'));
+      final chatRect = tester.getRect(find.text('Chat'));
+      expect((teleponRect.center.dy - chatRect.center.dy).abs(), lessThan(2.0));
+      expect(chatRect.left, greaterThan(teleponRect.right));
+
+      await tester.ensureVisible(find.bySemanticsLabel('Bintang 4'));
+      await tester.pumpAndSettle();
       await tester.tap(find.bySemanticsLabel('Bintang 4'));
       await tester.pumpAndSettle();
 
@@ -542,6 +564,132 @@ void main() {
       expect(actionService.lastPhone, '081299988877');
       expect(find.text('Rating Anda untuk Mitra'), findsOneWidget);
       expect(find.text('4 / 5'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Kartu Mitra di OrderDetailPage menjaga privasi nomor HP, tombol Telepon/Chat 1 baris di layar 360px, dan menangani fallback panggilan',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final emptyPhoneHistory = FakeOrderHistoryService({
+        'order_code': 'JR-PRIV01',
+        'order_status': 'on_the_way',
+        'customer_phone': '081200001111',
+        'service_address': 'Jl. Melati No. 5, Jakarta',
+        'duration_minutes': 120,
+        'service': {'service_name': 'Bersih Rumah Menyeluruh'},
+        'property_size': {'size_name': 'Rumah Kecil'},
+        'pricing': {'service_price': 75000, 'total_price': 75000},
+        'payment': {'payment_status': 'paid'},
+        'mitra': {
+          'full_name': 'Rudi Hartono',
+          'phone': '',
+          'photo_url': null,
+          'average_rating': 4.9,
+          'total_reviews': 5,
+        },
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: OrderDetailPage(
+            orderCode: 'JR-PRIV01',
+            orderService: emptyPhoneHistory,
+            actionService: FakeOrderActionService(emptyPhoneHistory),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Rudi Hartono'), findsOneWidget);
+      expect(find.text('Terverifikasi'), findsOneWidget);
+      expect(find.text('★ 4.9 (5 ulasan)'), findsOneWidget);
+      expect(find.text('Salin No. HP'), findsNothing);
+      expect(find.text('Chat Mitra'), findsNothing);
+      expect(find.text('Riwayat Chat'), findsNothing);
+
+      final teleponFinder = find.widgetWithText(OutlinedButton, 'Telepon');
+      final chatFinder = find.widgetWithText(FilledButton, 'Chat');
+      expect(teleponFinder, findsOneWidget);
+      expect(chatFinder, findsOneWidget);
+
+      await tester.ensureVisible(teleponFinder);
+      await tester.pumpAndSettle();
+
+      final tRect = tester.getRect(teleponFinder);
+      final cRect = tester.getRect(chatFinder);
+      expect((tRect.center.dy - cRect.center.dy).abs(), lessThan(2.0));
+      expect(cRect.left, greaterThan(tRect.right));
+      expect(tester.takeException(), isNull);
+
+      // Nomor kosong -> SnackBar nomor belum tersedia.
+      await tester.tap(teleponFinder);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Nomor telepon mitra belum tersedia.'),
+        findsOneWidget,
+      );
+
+      // Nomor terisi (termasuk spasi/tanda hubung) -> dibersihkan menjadi URI tel:
+      // dan jika gagal meluncurkan dialer tampilkan pesan ramah tanpa membocorkan nomor.
+      Uri? launchedUri;
+      final validPhoneHistory = FakeOrderHistoryService({
+        'order_code': 'JR-PRIV02',
+        'order_status': 'confirmed',
+        'customer_phone': '081200001111',
+        'service_address': 'Jl. Melati No. 5, Jakarta',
+        'duration_minutes': 120,
+        'service': {'service_name': 'Bersih Rumah Menyeluruh'},
+        'property_size': {'size_name': 'Rumah Kecil'},
+        'pricing': {'service_price': 75000, 'total_price': 75000},
+        'payment': {'payment_status': 'paid'},
+        'mitra': {
+          'full_name': 'Rudi Hartono',
+          'phone': '0819-8765 4321',
+          'photo_url': null,
+          'average_rating': 4.9,
+          'total_reviews': 5,
+        },
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          key: const ValueKey('app-priv-2'),
+          theme: AppTheme.lightTheme,
+          home: OrderDetailPage(
+            key: const ValueKey('order-priv-2'),
+            orderCode: 'JR-PRIV02',
+            orderService: validPhoneHistory,
+            actionService: FakeOrderActionService(validPhoneHistory),
+            onLaunchUrl: (uri) async {
+              launchedUri = uri;
+              return false;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('0819'), findsNothing);
+      await tester.ensureVisible(teleponFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(teleponFinder);
+      await tester.pumpAndSettle();
+
+      expect(launchedUri, Uri(scheme: 'tel', path: '081987654321'));
+      expect(
+        find.text('Perangkat ini tidak mendukung panggilan telepon langsung.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('081987654321'), findsNothing);
+      expect(tester.takeException(), isNull);
     },
   );
 

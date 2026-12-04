@@ -2,9 +2,10 @@ import 'dart:async';
 
 import 'package:core/core.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../service/dashboard_service.dart';
+import '../service/mitra_notification_service.dart';
 import '../service/mitra_order_service.dart';
 import '../service/mitra_profile_service.dart';
 import '../service/mitra_services_service.dart';
@@ -18,7 +19,7 @@ import 'widgets/mitra_identity_widgets.dart';
 /// Beranda Mitra (Eco Green & Warm Neutral 60-30-10):
 /// - Header identitas: Foto Profil Mitra, Nama + lencana terverifikasi,
 ///   Rating Bintang real (SQL), wilayah layanan, dan toggle cepat Online/Offline.
-/// - 2 kartu KPI proporsional: Orderan Selesai & Pendapatan Hari Ini (WIB).
+/// - 2 kartu KPI proporsional: Orderan Selesai & Pendapatan Bulanan (WIB).
 /// - Strip keahlian aktif + Tugas Aktif Saat Ini (dengan ajakan interaktif
 ///   membuka Tawaran Masuk saat ada tawaran menunggu respons Mitra).
 class DashboardPage extends StatefulWidget {
@@ -29,10 +30,12 @@ class DashboardPage extends StatefulWidget {
   final VoidCallback? onOpenServicesTab;
   final VoidCallback? onOpenOffers;
   final ValueChanged<int>? onOffersCountChanged;
+  final ValueChanged<int>? onUnreadNotificationsChanged;
   final DashboardService? dashboardService;
   final MitraOrderService? orderService;
   final MitraProfileService? profileService;
   final MitraServicesService? servicesService;
+  final MitraNotificationService? notificationService;
   final DateTime Function()? nowProvider;
 
   const DashboardPage({
@@ -44,10 +47,12 @@ class DashboardPage extends StatefulWidget {
     this.onOpenServicesTab,
     this.onOpenOffers,
     this.onOffersCountChanged,
+    this.onUnreadNotificationsChanged,
     this.dashboardService,
     this.orderService,
     this.profileService,
     this.servicesService,
+    this.notificationService,
     this.nowProvider,
   });
 
@@ -60,12 +65,15 @@ class _DashboardPageState extends State<DashboardPage> {
   late final MitraOrderService _orderService;
   late final MitraProfileService _profileService;
   late final MitraServicesService _servicesService;
+  late final MitraNotificationService _notificationService;
 
   List<MitraOrder> _activeOrders = [];
   List<String> _activeServiceNames = [];
+  List<MitraNotification> _unreadNotifications = [];
   int _pendingOffersCount = 0;
+  int _unreadNotificationCount = 0;
   int _completedCount = 0;
-  int _todayRevenue = 0;
+  int _monthlyRevenue = 0;
 
   String? _photoUrl;
   double? _averageRating;
@@ -74,6 +82,7 @@ class _DashboardPageState extends State<DashboardPage> {
   bool _isLoading = true;
   bool _isAvailable = true;
   bool _togglingAvailability = false;
+  bool _markingNotification = false;
   String? _serviceArea;
   String? _error;
 
@@ -86,6 +95,8 @@ class _DashboardPageState extends State<DashboardPage> {
     _orderService = widget.orderService ?? MitraOrderService();
     _profileService = widget.profileService ?? MitraProfileService();
     _servicesService = widget.servicesService ?? MitraServicesService();
+    _notificationService =
+        widget.notificationService ?? MitraNotificationService();
 
     _photoUrl = widget.user.photoUrl;
     _averageRating = widget.user.averageRating;
@@ -98,6 +109,7 @@ class _DashboardPageState extends State<DashboardPage> {
       (_) {
         if (widget.isActive) {
           _loadDashboard(silent: true);
+          _loadNotifications();
         }
       },
     );
@@ -122,10 +134,17 @@ class _DashboardPageState extends State<DashboardPage> {
 
     final acceptedOrderCode = await showIncomingOffersSheet(
       context,
+      notificationService: _notificationService,
       onOffersCountChanged: (count) {
         if (mounted) {
           setState(() => _pendingOffersCount = count);
           widget.onOffersCountChanged?.call(count);
+        }
+      },
+      onUnreadNotificationsChanged: (count) {
+        if (mounted) {
+          setState(() => _unreadNotificationCount = count);
+          widget.onUnreadNotificationsChanged?.call(count);
         }
       },
       onDataChanged: () => _loadAll(silent: true),
@@ -149,7 +168,67 @@ class _DashboardPageState extends State<DashboardPage> {
     await Future.wait([
       _loadDashboard(silent: silent),
       _loadMetaSummary(),
+      _loadNotifications(),
     ]);
+  }
+
+  Future<void> _loadNotifications() async {
+    try {
+      final feed = await _notificationService.getNotifications();
+      if (!mounted) return;
+
+      final unreadItems = feed.items.where((item) => !item.isRead).toList();
+      final resolvedUnread = feed.unreadCount > 0
+          ? feed.unreadCount
+          : unreadItems.length;
+
+      setState(() {
+        _unreadNotifications = unreadItems;
+        _unreadNotificationCount = resolvedUnread;
+      });
+      widget.onUnreadNotificationsChanged?.call(resolvedUnread);
+    } catch (_) {
+      // Kegagalan pengingat bersifat non-blocking agar Beranda tetap tampil normal.
+    }
+  }
+
+  Future<void> _markReminderAsRead(
+    MitraNotification item, {
+    bool openOrder = false,
+  }) async {
+    if (_markingNotification) return;
+    setState(() => _markingNotification = true);
+
+    try {
+      final remainingUnread = await _notificationService.markAsRead(item.id);
+      if (!mounted) return;
+
+      setState(() {
+        _unreadNotifications = _unreadNotifications
+            .where((entry) => entry.id != item.id)
+            .toList();
+        _unreadNotificationCount = remainingUnread;
+      });
+      widget.onUnreadNotificationsChanged?.call(remainingUnread);
+
+      if (openOrder && item.orderCode != null && item.orderCode!.isNotEmpty) {
+        setState(() => _markingNotification = false);
+        await _openOrderDetail(item.orderCode!);
+        return;
+      }
+
+      _showSnack('Pengingat jadwal ditandai sudah dibaca.');
+    } catch (error) {
+      if (!mounted) return;
+      _showSnack(
+        error is ApiException
+            ? error.message
+            : 'Gagal menandai pengingat jadwal.',
+        isError: true,
+      );
+    } finally {
+      if (mounted) setState(() => _markingNotification = false);
+    }
   }
 
   Future<void> _loadMetaSummary() async {
@@ -170,16 +249,15 @@ class _DashboardPageState extends State<DashboardPage> {
           .toList();
 
       final nowWib = _toWib((widget.nowProvider ?? DateTime.now)());
-      var todayRevenue = 0;
+      var monthlyRevenue = 0;
       for (final order in completedOrders) {
         final scheduled = order.scheduledAt != null
             ? _toWib(order.scheduledAt!)
             : null;
         if (scheduled != null &&
             scheduled.year == nowWib.year &&
-            scheduled.month == nowWib.month &&
-            scheduled.day == nowWib.day) {
-          todayRevenue += order.totalPrice;
+            scheduled.month == nowWib.month) {
+          monthlyRevenue += order.totalPrice;
         }
       }
 
@@ -194,7 +272,7 @@ class _DashboardPageState extends State<DashboardPage> {
             .map((item) => item.serviceName)
             .toList();
         _completedCount = completedOrders.length;
-        _todayRevenue = todayRevenue;
+        _monthlyRevenue = monthlyRevenue;
       });
     } catch (_) {
       // Ringkasan meta bersifat pendamping agar tidak mengganggu muat utama.
@@ -260,15 +338,28 @@ class _DashboardPageState extends State<DashboardPage> {
     }
   }
 
-  Future<void> _copyPhone(String phone) async {
+  Future<void> _callCustomer(String phone) async {
     final clean = phone.trim();
-    if (clean.isEmpty || clean == '-') {
-      _showSnack('Nomor HP customer belum tersedia.');
+    final dialNumber = clean.replaceAll(RegExp(r'[^0-9+]'), '');
+    if (dialNumber.isEmpty) {
+      _showSnack('Nomor telepon customer belum tersedia.');
       return;
     }
-    await Clipboard.setData(ClipboardData(text: clean));
-    if (!mounted) return;
-    _showSnack('Nomor HP customer disalin: $clean');
+
+    final uri = Uri(scheme: 'tel', path: dialNumber);
+    try {
+      final launched = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!mounted) return;
+      if (!launched) {
+        _showSnack('Perangkat ini tidak mendukung panggilan telepon langsung.');
+      }
+    } catch (_) {
+      if (!mounted) return;
+      _showSnack('Tidak dapat membuka aplikasi telepon di perangkat ini.');
+    }
   }
 
   void _showSnack(String message, {bool isError = false}) {
@@ -317,6 +408,10 @@ class _DashboardPageState extends State<DashboardPage> {
             _buildKpiRow(),
             const SizedBox(height: 12),
             _buildActiveServicesStrip(),
+            if (_unreadNotifications.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              _buildScheduleReminderBanner(),
+            ],
             const SizedBox(height: 20),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -493,10 +588,10 @@ class _DashboardPageState extends State<DashboardPage> {
         const SizedBox(width: 12),
         Expanded(
           child: _KpiTile(
-            label: 'Pendapatan Hari Ini',
-            value: AppFormatters.currency(_todayRevenue),
+            label: 'Pendapatan Bulanan',
+            value: AppFormatters.currency(_monthlyRevenue),
             icon: Icons.payments_outlined,
-            highlight: _todayRevenue > 0,
+            highlight: _monthlyRevenue > 0,
           ),
         ),
       ],
@@ -555,6 +650,176 @@ class _DashboardPageState extends State<DashboardPage> {
               child: const Text('Ubah'),
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildScheduleReminderBanner() {
+    final latest = _unreadNotifications.first;
+    final totalUnread = _unreadNotificationCount > _unreadNotifications.length
+        ? _unreadNotificationCount
+        : _unreadNotifications.length;
+    final extraCount = totalUnread - 1;
+    final hasOrder = latest.orderCode != null && latest.orderCode!.isNotEmpty;
+
+    return Container(
+      key: const ValueKey('mitra_schedule_reminder_banner'),
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: AppColors.amberWarning.withValues(alpha: 0.45),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.amberWarning.withValues(alpha: 0.08),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.alarm_rounded,
+                size: 18,
+                color: AppColors.amberWarning,
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'PENGINGAT JADWAL',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.4,
+                        color: AppColors.forestDeep,
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: AppColors.amberWarning.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Text(
+                        latest.typeLabel,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.forestDeep,
+                        ),
+                      ),
+                    ),
+                    if (extraCount > 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.amberWarning.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          '+$extraCount lainnya',
+                          style: AppTheme.mono(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.charcoalSlate,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            latest.title,
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: AppColors.charcoalSlate,
+            ),
+          ),
+          if (latest.body.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              latest.body,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: AppColors.charcoalSlate,
+                height: 1.4,
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.charcoalSlate,
+                    backgroundColor: Colors.white,
+                    side: BorderSide(
+                      color: AppColors.amberWarning.withValues(alpha: 0.5),
+                    ),
+                    minimumSize: const Size.fromHeight(40),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: _markingNotification
+                      ? null
+                      : () => _markReminderAsRead(latest, openOrder: false),
+                  child: Text(
+                    _markingNotification ? 'Memproses...' : 'Tandai Dibaca',
+                    maxLines: 1,
+                    softWrap: false,
+                  ),
+                ),
+              ),
+              if (hasOrder) ...[
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.forestDeep,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size.fromHeight(40),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: _markingNotification
+                        ? null
+                        : () => _markReminderAsRead(latest, openOrder: true),
+                    icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                    label: const Text(
+                      'Buka Tugas',
+                      maxLines: 1,
+                      softWrap: false,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
         ],
       ),
     );
@@ -777,9 +1042,14 @@ class _DashboardPageState extends State<DashboardPage> {
                                 borderRadius: BorderRadius.circular(12),
                               ),
                             ),
-                            onPressed: () => _copyPhone(order.customerPhone),
-                            icon: const Icon(Icons.copy_rounded, size: 15),
-                            label: const Text('Salin No. HP'),
+                            onPressed: () =>
+                                _callCustomer(order.customerPhone),
+                            icon: const Icon(Icons.call_outlined, size: 16),
+                            label: const Text(
+                              'Telepon',
+                              maxLines: 1,
+                              softWrap: false,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -808,7 +1078,11 @@ class _DashboardPageState extends State<DashboardPage> {
                               Icons.chat_bubble_outline_rounded,
                               size: 16,
                             ),
-                            label: const Text('Chat Customer'),
+                            label: const Text(
+                              'Chat',
+                              maxLines: 1,
+                              softWrap: false,
+                            ),
                           ),
                         ),
                       ],

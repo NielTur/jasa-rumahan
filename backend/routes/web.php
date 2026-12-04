@@ -73,6 +73,8 @@ Route::prefix('admin')->name('admin.')->group(function () {
             ->whereNumber('id')->name('orders.report-photo');
         Route::post('orders/{id}/force-complete', [OrderController::class, 'forceComplete'])
             ->whereNumber('id')->name('orders.force-complete');
+        Route::post('orders/{id}/send-reminder', [OrderController::class, 'sendReminder'])
+            ->whereNumber('id')->name('orders.send-reminder');
 
         Route::get('payments', [PaymentController::class, 'index'])->name('payments.index');
         Route::patch('payments/{id}/refund', [PaymentController::class, 'updateRefund'])

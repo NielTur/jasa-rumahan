@@ -141,4 +141,9 @@ class Order extends Model
     {
         return $this->hasOne(Rating::class, 'order_id');
     }
+
+    public function mitraNotifications(): HasMany
+    {
+        return $this->hasMany(MitraNotification::class, 'order_id')->orderByDesc('id');
+    }
 }

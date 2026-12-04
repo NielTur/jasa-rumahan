@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mitra_app/service/auth_service.dart';
 import 'package:mitra_app/service/dashboard_service.dart';
+import 'package:mitra_app/service/mitra_notification_service.dart';
 import 'package:mitra_app/service/mitra_offer_service.dart';
 import 'package:mitra_app/service/mitra_order_service.dart';
 import 'package:mitra_app/service/mitra_profile_service.dart';
@@ -116,6 +117,49 @@ class _FakeServicesService extends MitraServicesService {
       selected: true,
     ),
   ];
+}
+
+class _FakeNotificationService extends MitraNotificationService {
+  _FakeNotificationService([List<MitraNotification> initial = const []])
+    : _items = List<MitraNotification>.from(initial);
+
+  List<MitraNotification> _items;
+  final List<int> markedReadIds = [];
+  int markAllReadCalls = 0;
+
+  int get _unreadCount => _items.where((item) => !item.isRead).length;
+
+  @override
+  Future<MitraNotificationFeed> getNotifications() async {
+    return MitraNotificationFeed(
+      unreadCount: _unreadCount,
+      items: List<MitraNotification>.from(_items),
+    );
+  }
+
+  @override
+  Future<int> markAsRead(int id) async {
+    markedReadIds.add(id);
+    final now = DateTime.now();
+    _items = _items
+        .map(
+          (item) =>
+              item.id == id ? item.copyWith(isRead: true, readAt: now) : item,
+        )
+        .toList();
+    return _unreadCount;
+  }
+
+  @override
+  Future<int> markAllAsRead() async {
+    markAllReadCalls++;
+    final updated = _unreadCount;
+    final now = DateTime.now();
+    _items = _items
+        .map((item) => item.copyWith(isRead: true, readAt: now))
+        .toList();
+    return updated;
+  }
 }
 
 class _FakeOrderService extends MitraOrderService {
@@ -283,6 +327,24 @@ void main() {
         'pricing': {'total_price': 150000},
         'customer': {'name': 'Budi', 'phone': '081200000011'},
       });
+      final completedEarlierThisMonth = MitraOrder.fromJson({
+        'order_code': 'JR-MONTH02',
+        'order_status': 'completed',
+        'scheduled_at': '2026-11-10T10:00:00+07:00',
+        'service': {'service_name': 'Menyapu & Mengepel Lantai'},
+        'property_size': {'size_name': 'Rumah Kecil'},
+        'pricing': {'total_price': 100000},
+        'customer': {'name': 'Ani', 'phone': '081200000022'},
+      });
+      final completedPrevMonth = MitraOrder.fromJson({
+        'order_code': 'JR-PREV03',
+        'order_status': 'completed',
+        'scheduled_at': '2026-10-15T10:00:00+07:00',
+        'service': {'service_name': 'Pembersihan Dapur & Kulkas'},
+        'property_size': {'size_name': 'Rumah Kecil'},
+        'pricing': {'total_price': 80000},
+        'customer': {'name': 'Cici', 'phone': '081200000033'},
+      });
 
       await tester.pumpWidget(
         MaterialApp(
@@ -298,7 +360,12 @@ void main() {
             offerService: _FakeOfferService(const []),
             profileService: _FakeProfileService(_sampleProfile()),
             servicesService: _FakeServicesService(),
-            orderService: _FakeOrderService([completedToday]),
+            notificationService: _FakeNotificationService(),
+            orderService: _FakeOrderService([
+              completedToday,
+              completedEarlierThisMonth,
+              completedPrevMonth,
+            ]),
           ),
         ),
       );
@@ -342,12 +409,14 @@ void main() {
       expect(buttonRect.top, greaterThanOrEqualTo(appBarRect.top));
       expect(buttonRect.bottom, lessThanOrEqualTo(appBarRect.bottom));
 
-      // Beranda: 2 KPI utama + rating ★ - + kartu ajakan Lihat Tawaran Masuk (bukan 'Belum ada tugas aktif')
+      // Beranda: 2 KPI utama (Orderan Selesai & Pendapatan Bulanan) + rating ★ - + kartu ajakan Lihat Tawaran Masuk
       expect(find.text('Orderan Selesai'), findsOneWidget);
-      expect(find.text('Pendapatan Hari Ini'), findsOneWidget);
+      expect(find.text('Pendapatan Bulanan'), findsOneWidget);
+      expect(find.text('Pendapatan Hari Ini'), findsNothing);
       expect(find.text('Tawaran Baru'), findsNothing);
       expect(find.text('★ -'), findsOneWidget);
-      expect(find.text('Rp 150.000'), findsOneWidget);
+      // 150.000 + 100.000 pada Nov 2026 = 250.000 (order Okt 2026 Rp 80.000 tidak masuk bulanan)
+      expect(find.text('Rp 250.000'), findsOneWidget);
       expect(
         find.text('Ada 1 tawaran pesanan menunggu respon Anda'),
         findsOneWidget,
@@ -361,11 +430,23 @@ void main() {
       expect(find.text('Lihat Tawaran Masuk'), findsOneWidget);
       expect(find.textContaining('Belum ada tugas aktif'), findsNothing);
 
-      // Pindah ke tab Profil -> tombol Keluar dari Akun di paling bawah
+      // Pindah ke tab Profil -> verifikasi kotak Siap Dicairkan & Dicairkan Bulan Ini + tombol Logout di bawah
       await tester.tap(find.text('Profil'));
       await tester.pumpAndSettle();
 
       expect(find.byType(ProfilePage), findsOneWidget);
+      expect(find.text('Siap Dicairkan'), findsOneWidget);
+      expect(find.text('Rp 330.000'), findsOneWidget);
+      expect(find.text('3 order selesai'), findsOneWidget);
+      expect(find.text('Dicairkan Bulan Ini'), findsOneWidget);
+      expect(find.text('Rp 0'), findsOneWidget);
+      expect(find.text('0 pencairan'), findsOneWidget);
+      expect(
+        find.textContaining('Fitur pencairan saldo ke rekening mitra masuk tahap pengembangan'),
+        findsOneWidget,
+      );
+      expect(find.byType(SwitchListTile), findsNothing);
+      expect(find.text('Status Mitra: Online'), findsNothing);
       final logoutButton = find.text('Keluar dari Akun');
       await tester.scrollUntilVisible(
         logoutButton,
@@ -394,6 +475,7 @@ void main() {
             offerService: _FakeOfferService(const []),
             profileService: _FakeProfileService(_sampleProfile()),
             servicesService: _FakeServicesService(),
+            notificationService: _FakeNotificationService(),
             orderService: _FakeOrderService(const []),
           ),
         ),
@@ -441,6 +523,7 @@ void main() {
             offerService: _FakeOfferService(const []),
             profileService: _FakeProfileService(_sampleProfile()),
             servicesService: _FakeServicesService(),
+            notificationService: _FakeNotificationService(),
             orderService: _FakeOrderService(const []),
           ),
         ),
@@ -509,6 +592,7 @@ void main() {
             offerService: offerService,
             profileService: _FakeProfileService(_sampleProfile()),
             servicesService: _FakeServicesService(),
+            notificationService: _FakeNotificationService(),
             orderService: orderService,
           ),
         ),
@@ -539,9 +623,237 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
 
-      // Tugas Aktif Saat Ini langsung menampilkan pesanan diterima & badge hilang
+      // Tugas Aktif Saat Ini langsung menampilkan pesanan diterima, tombol Telepon & Chat (tanpa Salin No. HP), & badge hilang
       expect(find.text('TUGAS AKTIF · #JR-SYNC77'), findsOneWidget);
+      expect(find.text('Telepon'), findsOneWidget);
+      expect(find.text('Chat'), findsOneWidget);
+      expect(find.text('Salin No. HP'), findsNothing);
+      expect(find.text('Chat Customer'), findsNothing);
       expect(find.text('Lihat Tawaran Masuk'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('mitra_offers_notif_badge')),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'Badge lonceng menjumlahkan tawaran + pengingat unread, dan banner PENGINGAT JADWAL berkurang/hilang saat Tandai Dibaca diklik',
+    (tester) async {
+      final notifications = _FakeNotificationService([
+        MitraNotification.fromJson({
+          'id': 101,
+          'order_code': 'JR-REM101',
+          'type': 'schedule_reminder_h1',
+          'title': 'Pengingat Jadwal Besok · #JR-REM101',
+          'body': 'Besok pukul 10:00 WIB jadwal Bersih Rumah untuk Budi.',
+          'triggered_by': 'system',
+          'scheduled_at': '2026-12-05T10:00:00+07:00',
+          'is_read': false,
+          'created_at': '2026-12-04T09:00:00+07:00',
+        }),
+        MitraNotification.fromJson({
+          'id': 102,
+          'order_code': 'JR-REM102',
+          'type': 'schedule_reminder_manual',
+          'title': 'Pengingat Jadwal · #JR-REM102',
+          'body': 'Simulasi pengingat jadwal dari Admin.',
+          'triggered_by': 'admin',
+          'is_read': false,
+          'created_at': '2026-12-04T10:00:00+07:00',
+        }),
+      ]);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MainNavigationPage(
+            user: _sampleUser(),
+            onLogout: () async {},
+            dashboardService: _FakeDashboardService(
+              offers: const [
+                {'attempt_id': 1},
+              ],
+            ),
+            offerService: _FakeOfferService(const []),
+            profileService: _FakeProfileService(_sampleProfile()),
+            servicesService: _FakeServicesService(),
+            notificationService: notifications,
+            orderService: _FakeOrderService(const []),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1 tawaran + 2 pengingat unread = badge 3
+      final notifBadge = find.byKey(const ValueKey('mitra_offers_notif_badge'));
+      expect(notifBadge, findsOneWidget);
+      expect(
+        find.descendant(of: notifBadge, matching: find.text('3')),
+        findsOneWidget,
+      );
+
+      // Banner PENGINGAT JADWAL tampil di Beranda dengan +1 lainnya
+      final banner = find.byKey(const ValueKey('mitra_schedule_reminder_banner'));
+      expect(banner, findsOneWidget);
+      expect(find.text('PENGINGAT JADWAL'), findsOneWidget);
+      expect(find.text('Pengingat H-1'), findsOneWidget);
+      expect(find.text('+1 lainnya'), findsOneWidget);
+      expect(find.text('Pengingat Jadwal Besok · #JR-REM101'), findsOneWidget);
+
+      // Klik Tandai Dibaca pada pengingat pertama -> badge turun ke 2
+      await tester.ensureVisible(find.text('Tandai Dibaca'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tandai Dibaca'));
+      await tester.pumpAndSettle();
+
+      expect(notifications.markedReadIds, [101]);
+      expect(
+        find.descendant(of: notifBadge, matching: find.text('2')),
+        findsOneWidget,
+      );
+      expect(find.text('Pengingat Jadwal · #JR-REM102'), findsOneWidget);
+      expect(find.text('+1 lainnya'), findsNothing);
+
+      // Klik Tandai Dibaca pada pengingat kedua -> banner hilang & badge tinggal 1 (tawaran)
+      await tester.tap(find.text('Tandai Dibaca'));
+      await tester.pumpAndSettle();
+
+      expect(notifications.markedReadIds, [101, 102]);
+      expect(banner, findsNothing);
+      expect(
+        find.descendant(of: notifBadge, matching: find.text('1')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'Mengetuk ikon lonceng menampilkan seksi Pengingat Jadwal (meski 0 tawaran) dan tombol Tandai Semua Dibaca membersihkan badge',
+    (tester) async {
+      final notifications = _FakeNotificationService([
+        MitraNotification.fromJson({
+          'id': 201,
+          'order_code': 'JR-TDY201',
+          'type': 'schedule_reminder_today',
+          'title': 'Pengingat Jadwal Hari Ini · #JR-TDY201',
+          'body': 'Hari ini pukul 09:00 WIB jadwal Bersih Rumah.',
+          'triggered_by': 'system',
+          'is_read': false,
+          'created_at': '2026-12-04T08:00:00+07:00',
+        }),
+        MitraNotification.fromJson({
+          'id': 202,
+          'order_code': 'JR-ADM202',
+          'type': 'schedule_reminder_manual',
+          'title': 'Pengingat Jadwal · #JR-ADM202',
+          'body': 'Simulasi pengingat manual dari Admin.',
+          'triggered_by': 'admin',
+          'is_read': false,
+          'created_at': '2026-12-04T08:30:00+07:00',
+        }),
+      ]);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MainNavigationPage(
+            user: _sampleUser(),
+            onLogout: () async {},
+            dashboardService: _FakeDashboardService(offers: const []),
+            offerService: _FakeOfferService(const []),
+            profileService: _FakeProfileService(_sampleProfile()),
+            servicesService: _FakeServicesService(),
+            notificationService: notifications,
+            orderService: _FakeOrderService(const []),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final notifBadge = find.byKey(const ValueKey('mitra_offers_notif_badge'));
+      expect(
+        find.descendant(of: notifBadge, matching: find.text('2')),
+        findsOneWidget,
+      );
+
+      // Ketuk ikon lonceng di AppBar
+      await tester.tap(find.byKey(const ValueKey('mitra_offers_notif_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Tawaran & Pengingat'), findsOneWidget);
+      expect(find.text('Pengingat Jadwal'), findsOneWidget);
+      expect(find.text('Pengingat Hari-H 08:00'), findsWidgets);
+      expect(find.text('Simulasi Admin'), findsOneWidget);
+      expect(find.text('Tandai Semua Dibaca'), findsOneWidget);
+      expect(
+        find.text('Belum ada tawaran atau pengingat jadwal saat ini.'),
+        findsNothing,
+      );
+
+      // Ketuk Tandai Semua Dibaca
+      await tester.tap(find.text('Tandai Semua Dibaca'));
+      await tester.pumpAndSettle();
+
+      expect(notifications.markAllReadCalls, 1);
+      expect(find.text('Tandai Semua Dibaca'), findsNothing);
+      expect(find.text('Baru'), findsNothing);
+
+      // Tutup sheet -> badge merah hilang & banner Beranda hilang
+      await tester.tap(find.byTooltip('Tutup'));
+      await tester.pumpAndSettle();
+
+      expect(notifBadge, findsNothing);
+      expect(
+        find.byKey(const ValueKey('mitra_schedule_reminder_banner')),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'Mengetuk Buka Tugas pada kartu pengingat di sheet menandai dibaca dan membuka OrderDetailPage',
+    (tester) async {
+      final notifications = _FakeNotificationService([
+        MitraNotification.fromJson({
+          'id': 301,
+          'order_code': 'JR-OPEN301',
+          'type': 'schedule_reminder_manual',
+          'title': 'Pengingat Jadwal · #JR-OPEN301',
+          'body': 'Simulasi pengingat dari Admin untuk order #JR-OPEN301.',
+          'triggered_by': 'admin',
+          'is_read': false,
+          'created_at': '2026-12-04T11:00:00+07:00',
+        }),
+      ]);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MainNavigationPage(
+            user: _sampleUser(),
+            onLogout: () async {},
+            dashboardService: _FakeDashboardService(offers: const []),
+            offerService: _FakeOfferService(const []),
+            profileService: _FakeProfileService(_sampleProfile()),
+            servicesService: _FakeServicesService(),
+            notificationService: notifications,
+            orderService: _FakeOrderService(const []),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('mitra_offers_notif_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Pengingat Jadwal'), findsOneWidget);
+      await tester.tap(find.text('Buka Tugas').last);
+      await tester.pumpAndSettle();
+
+      expect(notifications.markedReadIds, [301]);
+      expect(find.textContaining('JR-OPEN301'), findsWidgets);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
       expect(
         find.byKey(const ValueKey('mitra_offers_notif_badge')),
         findsNothing,

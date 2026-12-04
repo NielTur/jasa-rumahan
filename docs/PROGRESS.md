@@ -7,10 +7,10 @@
 
 | Item | Isi |
 |---|---|
-| Fase aktif | Alur Penuh Customer–Mitra (D-25) + Revisi Dosen (CR-17..CR-19) + Revisi Kelompok & UI/UX Terpadu 3 Role (CR-20..CR-37) |
+| Fase aktif | Alur Penuh Customer–Mitra (D-25) + Revisi Dosen (CR-17..CR-19) + Revisi Kelompok & UI/UX Terpadu 3 Role (CR-20..CR-38) |
 | Terakhir diperbarui | 4 Des 2026 |
-| Branch kerja | `main` |
-| Selesai di sesi ini | **Fix Sinkronisasi Riwayat Pesanan di Tab `Akun` CustAPP:** `MainNavigationPage` (`apps/customer_app/lib/ui/main_navigation_page.dart`) sebelumnya hanya mengirim `refreshKey` ke `OrdersPage` dan tidak pernah menyegarkan `AccountPage` di dalam `IndexedStack`, sehingga pesanan baru (seperti `#JR-AVP8Q2B5`) tampil di tab `Pesanan` tetapi tidak muncul di `RIWAYAT PESANAN` tab `Akun`. Diperbaiki dengan menambahkan `refreshKey` + `didUpdateWidget` silent refresh + tombol muat ulang kecil di `AccountPage` (`apps/customer_app/lib/ui/account_page.dart`), menaikkan `_accountRefreshKey` setiap kali pesanan dibuat/kembali dari detail dan saat berpindah ke tab `Akun`, serta callback `onAuthChanged` untuk menyinkronkan tab `Pesanan` saat login/logout. Verifikasi: `dart-mcp-server analyze_files` (`apps/customer_app`) **No errors**, `run_tests` (`apps/customer_app`) **16/16 passed** |
+| Branch kerja | `feat/flutter-unified` |
+| Selesai di sesi ini | **Privasi Kontak Mitra CustAPP & Notifikasi Pengingat Jadwal Mitra + Simulasi Admin (CR-38):** (1) CustAPP (`order_detail_page.dart`, `order_tracking_page.dart`, `widget_test.dart`): hapus tombol `Salin No. HP`, `Clipboard`, dan nomor HP mentah Mitra; ganti jadi tombol 1 baris `Telepon` (`url_launcher` `tel:` dengan sanitasi & fallback ramah) + `Chat` (in-app), bebas overflow 360px. (2) Backend & Admin (`2026_12_04_100001_create_mitra_notifications_table`, `MitraNotification`, `MitraReminderService`, `SendMitraScheduleReminders`, `MitraNotificationResource`, `Mitra\NotificationController`, `Admin\OrderController::sendReminder`, `admin/orders/show.blade.php`): migrasi non-destruktif DB dev `jasa_rumahan` DONE (12 order dev utuh), pengingat otomatis H-1 & Hari-H ≥ 08:00 WIB idempoten via scheduler `mitra:send-schedule-reminders` (15 mnt) + lazy B-15 di `GET /api/mitra/notifications`, endpoint `read` & `read-all` terisolasi per Mitra, serta kartu `Pengingat Jadwal Mitra` + tombol `Simulasi Kirim Pengingat ke Mitra` di `/admin/orders/{id}`. (3) MitraAPP & Core (`packages/core/lib/model/mitra_notification.dart`, `mitra_notification_service.dart`, `main_navigation_page.dart`, `incoming_offers_sheet.dart`, `dashboard_page.dart`, `mitra_wave2_test.dart`): badge merah lonceng AppBar & titik tab Beranda menggabungkan tawaran + pengingat unread, sheet lonceng terpadu `Tawaran & Pengingat` (`Tandai Semua Dibaca` & `Buka Tugas`), serta banner live `PENGINGAT JADWAL` (polling 8 detik) di Beranda Mitra. Verifikasi penuh hijau: `php artisan config:clear`, PHPUnit **170 passed (1592 assertions, 80.35s)**, `dart analyze` (`core`, `customer_app`, `mitra_app`) **No issues found!**, `flutter test --no-pub` (`packages/core` **21/21**, `apps/customer_app` **17/17**, `apps/mitra_app` **15/15**), scan rahasia G-9 **0 temuan** |
 | Cara menjalankan | Jalankan `powershell -ExecutionPolicy Bypass -File scripts/start-demo.ps1` dari root repo `jasa-rumahan-flutter` |
 
 ## Versi terpasang (isi dari output perintah, jangan menebak)
@@ -25,16 +25,25 @@
 
 ## Log sesi (terbaru di atas)
 
-### 2026-12-04 · Fix Auto-Refresh Riwayat Pesanan di Tab `Akun` CustAPP
+### 2026-12-04 (Wave 3) · Privasi Kontak Mitra CustAPP (`Telepon` & `Chat`) dan Notifikasi Pengingat Jadwal Mitra H-1 / Hari-H 08:00 WIB + Simulasi Admin (CR-38)
 
-- AI: Antigravity · Fase: Bugfix Pasca-Merge `main`
+- AI: Antigravity (Swarm 4 worker) · Fase: Polish & Stabilisasi Pra-Presentasi
 - Selesai:
-  - **Root cause:** `MainNavigationPage` memakai `IndexedStack` dan hanya mengoper `refreshKey` ke `OrdersPage`, tidak ke `AccountPage` (`const AccountPage()`), sehingga `AccountPage` hanya memuat riwayat satu kali saat startup dan tetap menampilkan data lama setelah pesanan baru dibuat/selesai.
-  - **Perbaikan (`apps/customer_app/lib/ui/account_page.dart`, `apps/customer_app/lib/ui/main_navigation_page.dart`, `apps/customer_app/test/widget_test.dart`):** menambah `refreshKey` + `didUpdateWidget` silent refresh + anti-race `_loadRequestId` + tombol muat ulang kecil di header `RIWAYAT PESANAN` pada `AccountPage`; menaikkan `_accountRefreshKey` di `MainNavigationPage` saat pesanan baru dibuat, setelah kembali dari `OrderDetailPage`, dan setiap mengetuk tab `Akun` (`index == 2`), serta menambah `onAuthChanged` untuk menyinkronkan tab `Pesanan` saat login/logout.
-  - **Verifikasi:** `dart-mcp-server analyze_files` (`apps/customer_app`) -> **No errors**; `run_tests` (`apps/customer_app`) -> **16/16 passed** (termasuk tes regresi baru `Tab Akun otomatis memuat ulang riwayat pesanan terbaru saat berpindah tab`).
-- Keputusan baru: tidak ada perubahan skema/kontrak API.
-- Bug diketahui: (kosong pada automated tests; perlu Hot Restart `R` di terminal Flutter CustAPP untuk uji manual di browser).
-- Berikutnya: uji manual di CustAPP setelah Hot Restart `R` lalu commit & push jika ingin disinkronkan ke `origin/main`.
+  - **CustAPP (`apps/customer_app/lib/ui/order_detail_page.dart`, `order_tracking_page.dart`, `apps/customer_app/test/widget_test.dart`)**:
+    - Menghapus tombol `Salin No. HP`, `Clipboard`, import `flutter/services.dart`, label lama `Chat Mitra`/`Riwayat Chat`, serta teks nomor HP mentah Mitra di `OrderDetailPage` & `OrderTrackingPage` (audit grep 0 sisa).
+    - Mengganti aksi kartu Mitra menjadi 1 baris sejajar (`maxLines: 1, softWrap: false`): **`Telepon`** (`url_launcher` `tel:` dengan sanitasi regex `[^0-9+]` + SnackBar ramah saat kosong/tidak didukung tanpa membocorkan nomor) dan **`Chat`** (membuka `OrderChatPage` in-app untuk customer login & guest); menambah widget test privasi & layar 360×900 (`17/17`).
+  - **Backend & Panel Admin (`backend/database/migrations/2026_12_04_100001_create_mitra_notifications_table.php`, `MitraNotification`, `MitraReminderService`, `SendMitraScheduleReminders`, `MitraNotificationResource`, `Api\Mitra\NotificationController`, `AdminOrderService`, `Admin\OrderController`, `admin/orders/show.blade.php`, `MitraScheduleReminderTest`)**:
+    - Migration baru non-destruktif `mitra_notifications` (B-2; `php artisan migrate --force` DONE 4,557ms di DB dev `jasa_rumahan`, 12 order dev utuh).
+    - `MitraReminderService` membuat pengingat otomatis **H-1** (`schedule_reminder_h1`) & **Hari-H ≥ 08:00 WIB** (`schedule_reminder_today`) secara idempoten per `(order_id, type)` khusus pesanan `confirmed` — berjalan ganda lewat Artisan command `mitra:send-schedule-reminders` (terdaftar di `Kernel.php` tiap 15 menit) dan lazy dispatch (B-15) saat Mitra memanggil `GET /api/mitra/notifications`.
+    - Endpoint Mitra: `GET /api/mitra/notifications`, `POST /api/mitra/notifications/{id}/read` (isolasi 404 antar Mitra), dan `POST /api/mitra/notifications/read-all`.
+    - Panel Admin (`/admin/orders/{id}`): kartu **`Pengingat Jadwal Mitra`** dengan tombol **`Simulasi Kirim Pengingat ke Mitra`** (`POST /admin/orders/{id}/send-reminder`, aktif pada status `confirmed`/`on_the_way`/`arrived`/`in_progress`, boleh diulang saat demo) serta tabel riwayat pengingat (badge `H-1`, `Hari-H 08:00`, `Simulasi Admin`, waktu WIB, status `Belum dibaca`/`Sudah dibaca`).
+  - **MitraAPP & Core (`packages/core/lib/model/mitra_notification.dart`, `core.dart`, `mitra_notification_test.dart`, `apps/mitra_app/lib/service/mitra_notification_service.dart`, `main_navigation_page.dart`, `incoming_offers_sheet.dart`, `dashboard_page.dart`, `mitra_wave2_test.dart`)**:
+    - Model `MitraNotification` + `typeLabel` Bahasa Indonesia + `MitraNotificationService` selaras 100% dengan kontrak JSON backend.
+    - Badge merah lonceng AppBar (dan titik merah tab `Beranda`) menggabungkan `tawaran + pengingat unread`; modal lonceng di-upgrade menjadi pusat notifikasi terpadu **`Tawaran & Pengingat`** (2 seksi, tombol `Tandai Semua Dibaca`, `Tandai Dibaca`, `Buka Tugas`); banner live **`PENGINGAT JADWAL`** muncul di Beranda Mitra (polling 8 detik) begitu ada pengingat unread termasuk hasil simulasi Admin.
+  - **Verifikasi aktual**: `php artisan config:clear` -> OK; `php artisan test` -> **170 passed (1592 assertions), 80.35s**; `C:\flutter\bin\dart.bat analyze packages/core apps/customer_app apps/mitra_app` -> **No issues found!**; `flutter test --no-pub` -> `packages/core` **21/21 passed (00:14)**, `apps/customer_app` **17/17 passed (00:26)**, `apps/mitra_app` **15/15 passed (00:32)**; scan rahasia G-9 (`git diff` & untracked files) -> **0 temuan**.
+- Keputusan baru: CR-38 dicatat di `docs/DECISIONS.md` dan kontrak endpoint/command di `docs/API_CONTRACT.md`.
+- Bug diketahui: (kosong pada automated tests; perlu uji visual manual end-to-end: klik `Simulasi Kirim Pengingat ke Mitra` di Admin `/admin/orders/{id}` lalu pantau banner `PENGINGAT JADWAL` & badge merah muncul ≤ 8 detik di MitraAPP, serta cek tombol `Telepon` & `Chat` di CustAPP setelah Hot Restart `R`).
+- Berikutnya: 1) Hot Restart `R` di Customer App & Mitra App lalu uji demo langsung tombol `Simulasi Kirim Pengingat ke Mitra` dari Admin Panel → MitraAPP dan tombol `Telepon`/`Chat` di CustAPP. 2) Commit & push ke `origin/feat/flutter-unified`.
 
 ### 2026-12-02 (Wave 3) · Standarisasi Ukuran Apartemen (Kecil/Sedang/Besar), Polish Mobile CustAPP & UX Notifikasi/Tawaran MitraAPP (CR-37)
 

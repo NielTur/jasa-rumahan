@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:core/core.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../service/customer_order_action_service.dart';
 import '../service/order_history_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
+import 'order_chat_page.dart';
 import 'order_tracking_sections.dart';
 import 'widgets/mitra_rating_widgets.dart';
 
@@ -177,55 +179,179 @@ class _OrderTrackingPageState extends State<OrderTrackingPage> {
     );
   }
 
+  Future<void> _callMitra(String phone) async {
+    final dialNumber = phone.trim().replaceAll(RegExp(r'[^0-9+]'), '');
+    if (dialNumber.isEmpty) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Nomor telepon mitra belum tersedia.'),
+          ),
+        );
+      return;
+    }
+
+    final uri = Uri(scheme: 'tel', path: dialNumber);
+    try {
+      final launched = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!mounted) return;
+      if (!launched) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Perangkat ini tidak mendukung panggilan telepon langsung.',
+              ),
+            ),
+          );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Perangkat ini tidak mendukung panggilan telepon langsung.',
+            ),
+          ),
+        );
+    }
+  }
+
   Widget _buildTrackingMitraCard(Map<String, dynamic> mitra) {
     final rawName = mitra['full_name']?.toString().trim() ?? '';
     final mitraName = rawName.isEmpty ? 'Mitra HomeCare' : rawName;
-    final phone = mitra['phone']?.toString().trim() ?? '';
+    final rawPhone = mitra['phone']?.toString() ?? '';
     final photoUrl = mitra['photo_url']?.toString();
 
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
-        child: Row(
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            MitraAvatar(name: mitraName, photoUrl: photoUrl, size: 48),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
                     'MITRA BERTUGAS',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: AppTheme.mono(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
                       color: AppColors.mutedStone,
                     ),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    mitraName,
-                    style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
                   ),
-                  if (phone.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      phone,
-                      style: AppTheme.mono(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.mutedStone,
+                  decoration: BoxDecoration(
+                    color: AppColors.mintTint,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Text(
+                    'Terverifikasi',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.forestDeep,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                MitraAvatar(name: mitraName, photoUrl: photoUrl, size: 48),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        mitraName,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Mitra HomeCare',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: AppColors.mutedStone,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      MitraRatingBadge(
+                        averageRating: mitra['average_rating'],
+                        totalReviews: mitra['total_reviews'],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const Divider(height: 22),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.charcoalSlate,
+                      backgroundColor: Colors.white,
+                      side: const BorderSide(color: AppColors.borderHairline),
+                      minimumSize: const Size.fromHeight(44),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
                       ),
                     ),
-                  ],
-                  const SizedBox(height: 6),
-                  MitraRatingBadge(
-                    averageRating: mitra['average_rating'],
-                    totalReviews: mitra['total_reviews'],
+                    onPressed: () => _callMitra(rawPhone),
+                    icon: const Icon(Icons.call_outlined, size: 17),
+                    label: const Text('Telepon', maxLines: 1, softWrap: false),
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.mintTint,
+                      foregroundColor: AppColors.forestDeep,
+                      minimumSize: const Size.fromHeight(44),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => OrderChatPage(
+                            orderCode: widget.orderCode,
+                            mitraName: mitraName,
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(
+                      Icons.chat_bubble_outline_rounded,
+                      size: 17,
+                    ),
+                    label: const Text('Chat', maxLines: 1, softWrap: false),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

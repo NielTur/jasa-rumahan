@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:core/core.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../service/customer_order_action_service.dart';
 import '../service/order_history_service.dart';
@@ -19,6 +19,7 @@ class OrderDetailPage extends StatefulWidget {
   final OrderHistoryService? orderService;
   final CustomerOrderActionService? actionService;
   final PaymentService? paymentService;
+  final Future<bool> Function(Uri uri)? onLaunchUrl;
 
   const OrderDetailPage({
     super.key,
@@ -26,6 +27,7 @@ class OrderDetailPage extends StatefulWidget {
     this.orderService,
     this.actionService,
     this.paymentService,
+    this.onLaunchUrl,
   });
 
   @override
@@ -334,12 +336,48 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
     }
   }
 
-  Future<void> _copyPhone(String phone) async {
-    await Clipboard.setData(ClipboardData(text: phone));
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text('Nomor HP $phone disalin.')));
+  Future<void> _callMitra(String phone) async {
+    final dialNumber = phone.trim().replaceAll(RegExp(r'[^0-9+]'), '');
+    if (dialNumber.isEmpty) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Nomor telepon mitra belum tersedia.'),
+          ),
+        );
+      return;
+    }
+
+    final uri = Uri(scheme: 'tel', path: dialNumber);
+    try {
+      final launched = widget.onLaunchUrl != null
+          ? await widget.onLaunchUrl!(uri)
+          : await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!mounted) return;
+      if (!launched) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Perangkat ini tidak mendukung panggilan telepon langsung.',
+              ),
+            ),
+          );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Perangkat ini tidak mendukung panggilan telepon langsung.',
+            ),
+          ),
+        );
+    }
   }
 
   void _openReportPhotoZoom(String photoUrl, String? note) {
@@ -502,8 +540,8 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
           // 4. Laporan Foto Hasil Kerja Mitra (Revisi Dosen #3 / CR-18)
           if (report.isNotEmpty) _buildCompletionReportCard(report),
 
-          // 5. Kartu Mitra Bertugas (Foto Profil + Rating Nyata + Chat di Aplikasi tanpa WA)
-          if (mitra.isNotEmpty) _buildMitraCard(mitra, status),
+          // 5. Kartu Mitra Bertugas (Foto Profil + Rating Nyata + Telepon & Chat tanpa nomor mentah)
+          if (mitra.isNotEmpty) _buildMitraCard(mitra),
 
           // 5. Ringkasan Biaya & Lokasi
           _buildSummaryCard(
@@ -1168,10 +1206,10 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
     );
   }
 
-  /// Kartu MITRA BERTUGAS sesuai Mockup AI Studio (Foto Profil + Rating Nyata + Chat Mitra tanpa WA).
-  Widget _buildMitraCard(Map<String, dynamic> mitra, String status) {
+  /// Kartu MITRA BERTUGAS (Foto Profil + Rating Nyata + Telepon & Chat tanpa memajang nomor mentah).
+  Widget _buildMitraCard(Map<String, dynamic> mitra) {
     final mitraName = _text(mitra['full_name']);
-    final phone = _text(mitra['phone']);
+    final rawPhone = mitra['phone']?.toString() ?? '';
     final photoUrl = mitra['photo_url']?.toString();
 
     return Card(
@@ -1184,14 +1222,19 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'MITRA BERTUGAS',
-                  style: AppTheme.mono(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.mutedStone,
+                Expanded(
+                  child: Text(
+                    'MITRA BERTUGAS',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTheme.mono(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.mutedStone,
+                    ),
                   ),
                 ),
+                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
@@ -1228,10 +1271,8 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        'Mitra HomeCare · $phone',
-                        style: AppTheme.mono(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
+                        'Mitra HomeCare',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: AppColors.mutedStone,
                         ),
                       ),
@@ -1251,13 +1292,17 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
                 Expanded(
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: AppColors.borderHairline),
                       foregroundColor: AppColors.charcoalSlate,
+                      backgroundColor: Colors.white,
+                      side: const BorderSide(color: AppColors.borderHairline),
                       minimumSize: const Size.fromHeight(44),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
-                    onPressed: phone == '-' ? null : () => _copyPhone(phone),
-                    icon: const Icon(Icons.phone_outlined, size: 17),
-                    label: const Text('Salin No. HP'),
+                    onPressed: () => _callMitra(rawPhone),
+                    icon: const Icon(Icons.call_outlined, size: 17),
+                    label: const Text('Telepon', maxLines: 1, softWrap: false),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -1267,6 +1312,9 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
                       backgroundColor: AppColors.mintTint,
                       foregroundColor: AppColors.forestDeep,
                       minimumSize: const Size.fromHeight(44),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
                     onPressed: () {
                       Navigator.push(
@@ -1283,11 +1331,7 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
                       Icons.chat_bubble_outline_rounded,
                       size: 17,
                     ),
-                    label: Text(
-                      status == 'completed' || status == 'cancelled'
-                          ? 'Riwayat Chat'
-                          : 'Chat Mitra',
-                    ),
+                    label: const Text('Chat', maxLines: 1, softWrap: false),
                   ),
                 ),
               ],
@@ -1408,10 +1452,15 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Total Pembayaran',
-                  style: Theme.of(context).textTheme.labelLarge,
+                Expanded(
+                  child: Text(
+                    'Total Pembayaran',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
                 ),
+                const SizedBox(width: 8),
                 Text(
                   _rupiah(pricing['total_price']),
                   style: AppTheme.mono(

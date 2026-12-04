@@ -16,3 +16,4 @@ export 'model/mitra_offer.dart';
 export 'model/mitra_order.dart';
 export 'model/order_message_item.dart';
 export 'model/completion_report.dart';
+export 'model/mitra_notification.dart';

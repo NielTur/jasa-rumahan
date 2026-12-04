@@ -69,4 +69,18 @@ class OrderController extends Controller
 
         return back(302, [], $kembali)->with('success', "Pesanan {$order->order_code} ditandai selesai.");
     }
+
+    public function sendReminder(Request $request, int $id): RedirectResponse
+    {
+        $kembali = route('admin.orders.show', ['id' => $id]);
+
+        try {
+            $order = $this->orders->sendManualReminder($id, $request->user());
+        } catch (ApiException $e) {
+            return back(302, [], $kembali)->with('error', $e->getMessage());
+        }
+
+        return back(302, [], $kembali)
+            ->with('success', "Pengingat jadwal berhasil dikirim ke mitra untuk pesanan {$order->order_code}.");
+    }
 }

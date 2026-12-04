@@ -17,7 +17,7 @@ typedef ProfilePickedPhoto = ({Uint8List bytes, String fileName});
 /// Halaman Profil Mitra:
 /// - Kartu identitas Mitra (foto profil + tombol kamera ubah foto, rating bintang real,
 ///   status verifikasi) + ringkasan nyata `INFORMASI PENDAPATAN MITRA`.
-/// - Pengaturan Wilayah Layanan Aktif (`service_area`) dan toggle cepat Online/Offline.
+/// - Pengaturan Wilayah Layanan Aktif (`service_area`).
 /// - Daftar `RIWAYAT PEKERJAAN SELESAI` (3 terbaru + akses "Lihat Semua").
 /// - Tombol `Keluar dari Akun` (Logout) di bagian paling bawah dengan dialog konfirmasi.
 class ProfilePage extends StatefulWidget {
@@ -26,6 +26,7 @@ class ProfilePage extends StatefulWidget {
   final MitraProfileService? profileService;
   final MitraOrderService? orderService;
   final Future<ProfilePickedPhoto?> Function()? onPickPhoto;
+  final DateTime Function()? nowProvider;
 
   const ProfilePage({
     super.key,
@@ -34,6 +35,7 @@ class ProfilePage extends StatefulWidget {
     this.profileService,
     this.orderService,
     this.onPickPhoto,
+    this.nowProvider,
   });
 
   @override
@@ -53,7 +55,6 @@ class _ProfilePageState extends State<ProfilePage> {
 
   bool _isLoading = true;
   bool _isSavingArea = false;
-  bool _isTogglingAvailability = false;
   bool _isUploadingPhoto = false;
   bool _isLoggingOut = false;
   bool _isAvailable = true;
@@ -239,31 +240,6 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
-  Future<void> _toggleAvailability(bool value) async {
-    if (_isTogglingAvailability) return;
-    setState(() => _isTogglingAvailability = true);
-
-    try {
-      final result = await _profileService.updateProfile(isAvailable: value);
-      if (!mounted) return;
-      setState(() {
-        _profile = result;
-        _isAvailable = result.isAvailable;
-      });
-      _message(
-        result.isAvailable
-            ? 'Status Mitra: Online menerima pesanan.'
-            : 'Status Mitra: Offline sementara.',
-      );
-    } on ApiException catch (error) {
-      if (mounted) _message(error.message);
-    } catch (_) {
-      if (mounted) _message('Gagal memperbarui status ketersediaan.');
-    } finally {
-      if (mounted) setState(() => _isTogglingAvailability = false);
-    }
-  }
-
   void _message(String value) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -357,23 +333,19 @@ class _ProfilePageState extends State<ProfilePage> {
         .where((o) => o.orderStatus == 'completed')
         .toList();
 
-    final nowWib = _toWib(DateTime.now());
+    final nowWib = _toWib((widget.nowProvider ?? DateTime.now)());
     int monthlyRevenue = 0;
     int monthlyCount = 0;
-    int todayRevenue = 0;
-    int todayCount = 0;
-    int allTimeRevenue = 0;
+    int readyToDisburseRevenue = 0;
+    const int disbursedThisMonthRevenue = 0;
+    const int disbursedThisMonthCount = 0;
 
     for (final order in completedOrders) {
-      allTimeRevenue += order.totalPrice;
+      readyToDisburseRevenue += order.totalPrice;
       final dt = order.scheduledAt != null ? _toWib(order.scheduledAt!) : null;
       if (dt != null && dt.year == nowWib.year && dt.month == nowWib.month) {
         monthlyRevenue += order.totalPrice;
         monthlyCount++;
-        if (dt.day == nowWib.day) {
-          todayRevenue += order.totalPrice;
-          todayCount++;
-        }
       }
     }
 
@@ -580,28 +552,36 @@ class _ProfilePageState extends State<ProfilePage> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _MiniRevenueBox(
-                          label: 'Hari Ini',
-                          amount: AppFormatters.currency(todayRevenue),
-                          caption: '$todayCount order selesai',
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: _MiniRevenueBox(
+                            label: 'Siap Dicairkan',
+                            amount: AppFormatters.currency(
+                              readyToDisburseRevenue,
+                            ),
+                            caption: '${completedOrders.length} order selesai',
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _MiniRevenueBox(
-                          label: 'Total Keseluruhan',
-                          amount: AppFormatters.currency(allTimeRevenue),
-                          caption: '${completedOrders.length} order selesai',
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _MiniRevenueBox(
+                            label: 'Dicairkan Bulan Ini',
+                            amount: AppFormatters.currency(
+                              disbursedThisMonthRevenue,
+                            ),
+                            caption: '$disbursedThisMonthCount pencairan',
+                            captionColor: AppColors.mutedStone,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    'Rekap dihitung otomatis dari pesanan yang telah selesai dikonfirmasi & lunas.',
+                    'Rekap dihitung otomatis dari pesanan selesai & lunas. Fitur pencairan saldo ke rekening mitra masuk tahap pengembangan berikutnya.',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       fontSize: 10.5,
                     ),
@@ -671,45 +651,6 @@ class _ProfilePageState extends State<ProfilePage> {
                   ),
                 ),
               ],
-            ),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              decoration: BoxDecoration(
-                color: _isAvailable
-                    ? AppColors.mintTint.withValues(alpha: 0.65)
-                    : AppColors.surfaceSand,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: _isAvailable
-                      ? AppColors.emeraldActive
-                      : AppColors.borderHairline,
-                ),
-              ),
-              child: SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  _isAvailable
-                      ? 'Status Mitra: Online'
-                      : 'Status Mitra: Offline',
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    color: _isAvailable
-                        ? AppColors.forestDeep
-                        : AppColors.charcoalSlate,
-                  ),
-                ),
-                subtitle: Text(
-                  _isAvailable
-                      ? 'Siap menerima tawaran pesanan masuk (08:00–20:00 WIB).'
-                      : 'Tidak menerima tawaran pesanan sementara waktu.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                value: _isAvailable,
-                activeTrackColor: AppColors.forestDeep,
-                onChanged: _isTogglingAvailability
-                    ? null
-                    : (value) => _toggleAvailability(value),
-              ),
             ),
           ],
         ),
@@ -868,11 +809,13 @@ class _MiniRevenueBox extends StatelessWidget {
   final String label;
   final String amount;
   final String caption;
+  final Color? captionColor;
 
   const _MiniRevenueBox({
     required this.label,
     required this.amount,
     required this.caption,
+    this.captionColor,
   });
 
   @override
@@ -886,6 +829,7 @@ class _MiniRevenueBox extends StatelessWidget {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label, style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 4),
@@ -903,7 +847,7 @@ class _MiniRevenueBox extends StatelessWidget {
             caption,
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
               fontSize: 10.5,
-              color: AppColors.emeraldActive,
+              color: captionColor ?? AppColors.emeraldActive,
               fontWeight: FontWeight.w600,
             ),
           ),

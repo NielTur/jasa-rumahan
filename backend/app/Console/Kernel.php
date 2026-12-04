@@ -13,6 +13,7 @@ class Kernel extends ConsoleKernel
         $schedule->command('orders:process-expired-offers')->everyMinute();
         $schedule->command('payments:expire-pending')->everyMinute();
         $schedule->command('orders:auto-complete')->hourly();
+        $schedule->command('mitra:send-schedule-reminders')->everyFifteenMinutes();
     }
     protected function commands(): void
     {
