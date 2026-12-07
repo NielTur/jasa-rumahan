@@ -4,7 +4,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Masuk Admin | HomeCare</title>
+    <title>Masuk Admin | KlikBeres</title>
     <link href="{{ asset('vendor/bootstrap/bootstrap.min.css') }}" rel="stylesheet">
     <link href="{{ asset('css/admin-theme.css') }}" rel="stylesheet">
 </head>
@@ -21,7 +21,7 @@
 
         <span class="hc-badge hc-badge-success mb-2">Panel Admin</span>
         <h1 class="hc-page-title mb-1">Masuk Admin</h1>
-        <p class="hc-page-subtitle mb-4">HomeCare &middot; Dashboard Operasional Jasa Rumahan</p>
+        <p class="hc-page-subtitle mb-4">KlikBeres &middot; Dashboard Operasional Jasa Rumahan</p>
 
         <form method="POST" action="{{ route('admin.login.submit') }}">
             @csrf

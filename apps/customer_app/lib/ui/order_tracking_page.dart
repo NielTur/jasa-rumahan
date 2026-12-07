@@ -226,7 +226,7 @@ class _OrderTrackingPageState extends State<OrderTrackingPage> {
 
   Widget _buildTrackingMitraCard(Map<String, dynamic> mitra) {
     final rawName = mitra['full_name']?.toString().trim() ?? '';
-    final mitraName = rawName.isEmpty ? 'Mitra HomeCare' : rawName;
+    final mitraName = rawName.isEmpty ? 'Mitra KlikBeres' : rawName;
     final rawPhone = mitra['phone']?.toString() ?? '';
     final photoUrl = mitra['photo_url']?.toString();
 
@@ -288,7 +288,7 @@ class _OrderTrackingPageState extends State<OrderTrackingPage> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Mitra HomeCare',
+                        'Mitra KlikBeres',
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: AppColors.mutedStone,
                         ),

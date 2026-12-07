@@ -115,6 +115,7 @@ class AdminDashboardTest extends TestCase
         $this->actingAs($this->buatAdmin())
             ->get('/admin/dashboard')
             ->assertOk()
+            ->assertSee('KlikBeres Admin')
             ->assertSee('Dashboard')
             ->assertSee('Total Pesanan')
             ->assertSee('Pesanan Hari Ini')
@@ -152,6 +153,7 @@ class AdminDashboardTest extends TestCase
             'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             $response->headers->get('Content-Type')
         );
+        $this->assertStringContainsString('laporan-dashboard-klikberes-', (string) $response->headers->get('Content-Disposition'));
         $this->assertStringContainsString('.xlsx', (string) $response->headers->get('Content-Disposition'));
 
         $binary = (string) $response->getContent();

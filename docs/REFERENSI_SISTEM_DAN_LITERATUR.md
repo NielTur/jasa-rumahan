@@ -6,7 +6,7 @@ Dokumen ini disusun untuk memenuhi masukan dosen pengampu terkait penguatan **re
 
 ## 1. Studi Pembanding Aplikasi Sejenis (Benchmark Industri Indonesia)
 
-| Aspek Fitur | KliknClean | Pinhome Service | bTaskee | Sejasa | **HomeCare (Proyek Kita)** |
+| Aspek Fitur | KliknClean | Pinhome Service | bTaskee | Sejasa | **KlikBeres (Proyek Kita)** |
 |---|---|---|---|---|---|
 | **Model Penugasan Mitra** | Penugasan terpusat | Penugasan otomatis / preferensi | Pencocokan otomatis berbasis ketersediaan | Penawaran multi-vendor | **Sequential Matching aman (`lockForUpdate`) pasca-pembayaran** |
 | **Transparansi Harga** | Paket durasi / luas | Paket layanan tetap | Berdasarkan luas area & durasi | Estimasi / negosiasi | **Dihitung ulang di server berdasarkan ukuran properti & add-on** |

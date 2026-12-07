@@ -1021,7 +1021,7 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
                                 ),
                                 TextSpan(
                                   text:
-                                      'Pekerjaan telah diperiksa dan disetujui. Terima kasih telah mempercayai layanan HomeCare!',
+                                      'Pekerjaan telah diperiksa dan disetujui. Terima kasih telah mempercayai layanan KlikBeres!',
                                 ),
                               ],
                             ),
@@ -1271,7 +1271,7 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        'Mitra HomeCare',
+                        'Mitra KlikBeres',
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: AppColors.mutedStone,
                         ),

@@ -1,4 +1,4 @@
-# HomeCare — Marketplace Jasa Rumahan
+# KlikBeres — Marketplace Jasa Rumahan
 
 Aplikasi marketplace jasa rumah tangga (**Bersih-Bersih Rumah**, **Pemotongan Rumput**, **Pemangkasan Pohon**) yang menghubungkan **Customer**, **Mitra**, dan **Admin** dalam satu ekosistem terpadu. Customer memilih kategori & layanan jasa, ukuran properti, jadwal kedatangan fleksibel (`08:00–20:00 WIB`), lalu membayar via **Midtrans (Sandbox)** sebelum sistem mencarikan mitra aktif yang sesuai.
 

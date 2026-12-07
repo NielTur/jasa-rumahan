@@ -24,7 +24,7 @@ class DashboardController extends Controller
     {
         $binary = $exporter->buildXlsx();
         $tz = (string) config('app.timezone', 'Asia/Jakarta');
-        $filename = 'laporan-dashboard-homecare-' . now($tz)->format('Ymd-Hi') . '.xlsx';
+        $filename = 'laporan-dashboard-klikberes-' . now($tz)->format('Ymd-Hi') . '.xlsx';
 
         return response($binary, 200, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

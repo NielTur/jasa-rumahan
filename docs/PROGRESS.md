@@ -7,10 +7,10 @@
 
 | Item | Isi |
 |---|---|
-| Fase aktif | Alur Penuh Customer–Mitra (D-25) + Revisi Dosen (CR-17..CR-19) + Revisi Kelompok & UI/UX Terpadu 3 Role (CR-20..CR-38) |
-| Terakhir diperbarui | 4 Des 2026 |
+| Fase aktif | Alur Penuh Customer–Mitra (D-25) + Revisi Dosen (CR-17..CR-19) + Revisi Kelompok & UI/UX Terpadu 3 Role (CR-20..CR-39) |
+| Terakhir diperbarui | 7 Des 2026 |
 | Branch kerja | `main` |
-| Selesai di sesi ini | **Revisi Launcher Demo In-Terminal IDE (`scripts/start-demo.ps1`, `.vscode/tasks.json`):** Mengubah mode default `powershell -ExecutionPolicy Bypass -File scripts/start-demo.ps1` agar seluruh layanan (Backend Laravel Apache multi-thread `8000`, Customer App `5001`, Mitra App `5002`) berjalan langsung di dalam terminal IDE (Antigravity / VS Code) tanpa membuka jendela PowerShell eksternal (`MySQL` auto-start dengan `-WindowStyle Hidden`), lengkap dengan log berwarna `[BACKEND]`/`[CUSTOMER]`/`[MITRA]` non-blocking (`ReadLineAsync`), protokol Flutter `--machine` untuk pintasan keyboard interaktif (`R`/`1`/`2` Hot Restart, `O` buka Chrome, `S` status port, `H` bantuan, `Q`/`Ctrl+C` stop bersih pohon proses), serta opsi `-Restart`, `-NoBrowser`, `-External`, dan `-Service backend\|customer\|mitra\|browser` (terintegrasi ke `.vscode/tasks.json` lokal untuk 1 terminal atau tab terpisah di dalam IDE). Verifikasi sandbox hijau: PowerShell AST **0 errors**, pure ASCII **0 non-ASCII**, scan rahasia G-9 **0 temuan**, `.vscode/tasks.json` valid (7 task), serta harness proses mock `--machine` (`app.start`, `app.started`, `app.restart` + debounce, `app.stop` & tree cleanup) **ALL_HARNESS_TESTS_PASSED**. |
+| Selesai di sesi ini | **Rebranding Menyeluruh `HomeCare` → `KlikBeres` (CR-39):** Seluruh identitas brand di Customer App (`main.dart`, `home_page.dart`, `order_detail_page.dart`, `order_tracking_page.dart`, `web/index.html`, `web/manifest.json`, label Android/iOS/Windows), Mitra App (`main.dart`, `web/index.html`, `web/manifest.json`, label Android/iOS/Windows), Backend & Admin Panel Web (`.env`, `.env.example`, `layouts/admin.blade.php`, `admin/auth/login.blade.php`, `admin/dashboard.blade.php`, `admin-theme.css`, `admin-charts.js` → `KlikBeresCharts`, filename export `laporan-dashboard-klikberes-*.xlsx`, `DashboardExportService`), `scripts/start-demo.ps1`, `README.md`, dan `docs/REFERENSI_SISTEM_DAN_LITERATUR.md` diperbarui ke **KlikBeres** (0 sisa `HomeCare` di kode/view/config). Verifikasi aktual: PHPUnit Admin **31 passed (489 assertions)**, `dart-mcp-server analyze_files` **No errors**, `run_tests` `customer_app` **17/17** & `mitra_app` **15/15**, AST `scripts/start-demo.ps1` **0 errors**, scan rahasia G-9 **0 temuan**. |
 | Cara menjalankan | Jalankan `powershell -ExecutionPolicy Bypass -File scripts/start-demo.ps1` dari root repo `jasa-rumahan-flutter` (langsung jalan di terminal IDE tanpa jendela eksternal; tambah `-Restart` bila ingin mengambil alih layanan lama) |
 
 ## Versi terpasang (isi dari output perintah, jangan menebak)
@@ -24,6 +24,18 @@
 | Dio, shared_preferences, intl, webview_flutter (`pubspec.lock`) | terpasang di `packages/core` & masing-masing app |
 
 ## Log sesi (terbaru di atas)
+
+### 2026-12-07 · Rebranding Menyeluruh `HomeCare` → `KlikBeres` (CR-39)
+
+- AI: Antigravity · Fase: Finalisasi Brand & Push ke `main`
+- Selesai:
+  - **CustAPP & MitraAPP**: mengubah seluruh teks brand, `<title>`, preloader HTML, `manifest.json` (nama + warna Eco Green `#1B4332`/`#FAF8F5`), serta label Android/iOS/Windows menjadi **`KlikBeres`** / **`KlikBeres Jasa Rumahan`** & **`KlikBeres Mitra`** (`apps/customer_app/lib/main.dart`, `home_page.dart`, `order_detail_page.dart`, `order_tracking_page.dart`, `web/index.html`, `web/manifest.json`, `AndroidManifest.xml`, `Info.plist`, `windows/runner/main.cpp`, dan padanannya di `apps/mitra_app/`).
+  - **Backend & Admin Panel Web**: mengubah `APP_NAME="KlikBeres"` di `.env` & `.env.example`, judul/brand di `layouts/admin.blade.php`, `admin/auth/login.blade.php`, `admin/dashboard.blade.php`, `admin-theme.css`, `admin-charts.js` (`window.KlikBeresCharts`), nama berkas unduhan `laporan-dashboard-klikberes-*.xlsx` di `DashboardController.php`, judul sheet di `DashboardExportService.php`, serta assertion di `AdminDashboardTest.php`.
+  - **Skrip & Dokumen**: memperbarui banner `scripts/start-demo.ps1`, judul `README.md`, tabel perbandingan `docs/REFERENSI_SISTEM_DAN_LITERATUR.md`, serta mencatat `CR-39` di `docs/DECISIONS.md`.
+  - **Verifikasi aktual**: scan sisa `homecare`/`home care` di kode/view/manifest/skrip -> **0 temuan**; `php artisan config:clear` + `php artisan test tests/Feature/Admin` -> **31 passed (489 assertions)**; `dart-mcp-server analyze_files` (`apps/customer_app`, `apps/mitra_app`) -> **No errors**; `run_tests` -> `customer_app` **17/17 passed**, `mitra_app` **15/15 passed**; PowerShell AST `scripts/start-demo.ps1` -> **0 errors**.
+- Keputusan baru: CR-39 dicatat di `docs/DECISIONS.md` (nama paket teknis `customer_app`/`mitra_app` & prefix CSS internal `hc-` dipertahankan demi stabilitas).
+- Bug diketahui: (kosong pada automated tests; perlu restart/Hot Restart browser setelah push agar judul tab & preloader baru terlihat).
+- Berikutnya: uji visual singkat di Chrome (`:5001`, `:5002`, `:8000/admin`) setelah `start-demo.ps1 -Restart`.
 
 ### 2026-12-04 (Wave 4) · Revisi Launcher `scripts/start-demo.ps1` Jalan Langsung di Terminal IDE (Tanpa Jendela PowerShell Eksternal)
 

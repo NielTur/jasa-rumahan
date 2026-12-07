@@ -109,7 +109,7 @@ class _HomePageState extends State<HomePage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'HomeCare Indonesia · Terverifikasi',
+                          'KlikBeres Indonesia · Terverifikasi',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                         const SizedBox(height: 4),

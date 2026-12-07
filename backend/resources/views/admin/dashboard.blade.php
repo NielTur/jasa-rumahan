@@ -12,7 +12,7 @@
                 </span>
                 <h1 class="h3 fw-bold mb-1 text-white" style="letter-spacing: -0.02em;">Dashboard</h1>
                 <p class="mb-0 small" style="color: rgba(216, 243, 220, 0.88);">
-                    Ringkasan pesanan, penghasilan aplikasi, performa mitra, dan analitik katalog HomeCare.
+                    Ringkasan pesanan, penghasilan aplikasi, performa mitra, dan analitik katalog KlikBeres.
                 </p>
             </div>
             <div class="d-flex flex-wrap gap-2">
@@ -150,8 +150,8 @@
     <script src="{{ asset('js/admin-charts.js') }}"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function () {
-            if (!window.HomeCareCharts) return;
-            window.HomeCareCharts.initDashboard({
+            if (!window.KlikBeresCharts) return;
+            window.KlikBeresCharts.initDashboard({
                 dailyCanvasId: 'chartDailyOrders',
                 monthlyCanvasId: 'chartMonthlyOrders',
                 categoryCanvasId: 'chartCategoryShare',

@@ -1,4 +1,4 @@
-/* HomeCare Admin Charts — 100% Offline Pure Vanilla JS Canvas Renderer
+/* KlikBeres Admin Charts — 100% Offline Pure Vanilla JS Canvas Renderer
  * Palet Eco Green: #1B4332, #2D6A4F, #52B788, #95D5B2, #E9C46A, #D64545
  */
 (function (global) {
@@ -669,7 +669,7 @@
         });
     }
 
-    global.HomeCareCharts = {
+    global.KlikBeresCharts = {
         PALETTE: PALETTE,
         renderBarChart: renderBarChart,
         renderLineChart: renderLineChart,

@@ -4,7 +4,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>@yield('title', 'Admin') | HomeCare Admin</title>
+    <title>@yield('title', 'Admin') | KlikBeres Admin</title>
     <link href="{{ asset('vendor/bootstrap/bootstrap.min.css') }}" rel="stylesheet">
     <link href="{{ asset('css/admin-theme.css') }}" rel="stylesheet">
 </head>
@@ -46,7 +46,7 @@
                         </svg>
                     </span>
                     <span>
-                        <span class="hc-brand-title d-block">HomeCare Admin</span>
+                        <span class="hc-brand-title d-block">KlikBeres Admin</span>
                         <span class="hc-brand-sub d-block">Jasa Rumahan &middot; Panel Operasional</span>
                     </span>
                 </a>

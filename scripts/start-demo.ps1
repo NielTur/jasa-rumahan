@@ -1,4 +1,4 @@
-﻿# scripts/start-demo.ps1
+# scripts/start-demo.ps1
 # Menyalakan MySQL Laragon (3306), Backend Laravel (8000, prioritas Apache multi-thread
 # Laragon dengan tuning lokal offline, fallback php artisan serve), Customer App (5001),
 # dan Mitra App (5002) dengan CanvasKit lokal (--no-web-resources-cdn), lalu membuka 1 jendela
@@ -1186,7 +1186,7 @@ try {
         [Console]::TreatControlCAsInput = $true
     }
 
-    Write-Host '=== HOME CARE DEMO LAUNCHER (MODE TERMINAL IDE - TANPA JENDELA EKSTERNAL) ===' -ForegroundColor Cyan
+    Write-Host '=== KLIKBERES DEMO LAUNCHER (MODE TERMINAL IDE - TANPA JENDELA EKSTERNAL) ===' -ForegroundColor Cyan
 
     # 0. Pastikan MySQL Laragon aktif di port 3306 (started hidden bila belum aktif)
     Ensure-MySqlRunning

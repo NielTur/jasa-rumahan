@@ -93,7 +93,7 @@ class DashboardExportService
             [
                 ['v' => 'Waktu Export', 'type' => 's', 'style' => 3],
                 ['v' => $exportedAt, 'type' => 's', 'style' => 0],
-                ['v' => 'Laporan Dashboard HomeCare Admin', 'type' => 's', 'style' => 0],
+                ['v' => 'Laporan Dashboard KlikBeres Admin', 'type' => 's', 'style' => 0],
             ],
             [],
             [
