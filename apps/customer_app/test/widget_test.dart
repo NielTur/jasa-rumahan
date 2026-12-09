@@ -13,6 +13,7 @@ import 'package:customer_app/theme/app_theme.dart';
 import 'package:customer_app/ui/account_page.dart';
 import 'package:customer_app/ui/booking_page.dart';
 import 'package:customer_app/ui/main_navigation_page.dart';
+import 'package:customer_app/ui/midtrans_payment_webview_page.dart';
 import 'package:customer_app/ui/order_detail_page.dart';
 import 'package:customer_app/ui/order_tracking_page.dart';
 import 'package:customer_app/ui/widgets/catalog_widgets.dart';
@@ -1140,7 +1141,7 @@ void main() {
   );
 
   testWidgets(
-    'Dialog Keluar di AccountPage menggunakan FilledButton kompak dan bukan ElevatedButton melebar penuh',
+    'Tombol Logout di AccountPage berada di paling bawah di bawah RIWAYAT PESANAN dan dialog Keluar kompak',
     (tester) async {
       await UserInfo.saveToken('dummy-customer-token');
 
@@ -1157,8 +1158,33 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Siti Rahma'), findsOneWidget);
+      expect(find.text('Beralih ke Mode Tamu (Logout)'), findsNothing);
 
-      await tester.tap(find.text('Beralih ke Mode Tamu (Logout)'));
+      final logoutButtonFinder = find.widgetWithText(
+        OutlinedButton,
+        'Keluar dari Akun (Mode Tamu)',
+      );
+      expect(logoutButtonFinder, findsOneWidget);
+
+      // Pastikan tombol logout tidak berada di dalam kartu profil bagian atas.
+      final topProfileCard = find.ancestor(
+        of: find.text('Siti Rahma'),
+        matching: find.byType(Card),
+      );
+      expect(topProfileCard, findsOneWidget);
+      expect(
+        find.descendant(of: topProfileCard, matching: logoutButtonFinder),
+        findsNothing,
+      );
+
+      // Pastikan posisi tombol logout berada di bawah seksi RIWAYAT PESANAN.
+      final riwayatBottom = tester.getBottomLeft(find.text('RIWAYAT PESANAN'));
+      final logoutTop = tester.getTopLeft(logoutButtonFinder);
+      expect(logoutTop.dy, greaterThan(riwayatBottom.dy));
+
+      await tester.ensureVisible(logoutButtonFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(logoutButtonFinder);
       await tester.pumpAndSettle();
 
       expect(find.text('Beralih ke Mode Tamu'), findsOneWidget);
@@ -1180,6 +1206,52 @@ void main() {
       final dialogSize = tester.getSize(dialogFinder);
       expect(buttonSize.width, lessThan(dialogSize.width * 0.6));
       expect(buttonSize.height, lessThanOrEqualTo(48));
+    },
+  );
+
+  test(
+    'classifyMidtransNavigation membedakan URL Midtrans, deep-link e-wallet, dan callback finish',
+    () {
+      expect(
+        classifyMidtransNavigation(
+          'https://app.sandbox.midtrans.com/snap/v4/redirection/abc123',
+        ),
+        MidtransNavigationAction.allow,
+      );
+      expect(
+        classifyMidtransNavigation(
+          'https://app.sandbox.midtrans.com/snap/v4/redirection/abc123?transaction_status=settlement',
+        ),
+        MidtransNavigationAction.allow,
+      );
+      expect(
+        classifyMidtransNavigation('gojek://gopay/merchanttransfer?tref=123'),
+        MidtransNavigationAction.externalApp,
+      );
+      expect(
+        classifyMidtransNavigation('shopeeid://home?code=abc'),
+        MidtransNavigationAction.externalApp,
+      );
+      expect(
+        classifyMidtransNavigation('intent://scan/#Intent;scheme=dana;end'),
+        MidtransNavigationAction.externalApp,
+      );
+      expect(
+        classifyMidtransNavigation(
+          'http://127.0.0.1:8000/payment/finish?order_id=JR-123&status_code=200&transaction_status=settlement',
+        ),
+        MidtransNavigationAction.finishAndClose,
+      );
+      expect(
+        classifyMidtransNavigation(
+          'https://merchant.example.com/checkout?transaction_status=capture',
+        ),
+        MidtransNavigationAction.finishAndClose,
+      );
+      expect(
+        classifyMidtransNavigation('http://127.0.0.1:8000/finish'),
+        MidtransNavigationAction.finishAndClose,
+      );
     },
   );
 

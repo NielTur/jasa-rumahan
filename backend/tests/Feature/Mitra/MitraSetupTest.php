@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Mitra;
 
+use App\Models\Service;
+use Database\Seeders\IndonesianCatalogSeeder;
 use Database\Seeders\MasterDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -119,6 +121,72 @@ class MitraSetupTest extends TestCase
         $res = $this->withToken($token)->putJson('/api/mitra/services', ['service_ids' => [$a, $b]])->assertOk();
         $sel = collect($res->json('data'))->pluck('selected', 'id');
         $this->assertTrue($sel[$b]);
+    }
+
+    public function test_pilih_jasa_lintas_kategori_tetap_tersimpan_dan_tampil_selected_walau_ada_jasa_tidak_dipilih_di_tengah(): void
+    {
+        // Regresi CR-40: katalog 3 kategori (10 jasa). Sebelumnya Collection::each(fn() => $s->selected = ...)
+        // berhenti saat bertemu jasa pertama yang tidak dipilih (false), sehingga kategori 2 & 3 selalu selected=false.
+        $this->seed(IndonesianCatalogSeeder::class);
+        [$token] = $this->registerMitra('081300000077');
+
+        $bersihMenyeluruh = Service::where('service_name', 'Bersih Rumah Menyeluruh')->firstOrFail();
+        $sapuPel = Service::where('service_name', 'Menyapu & Mengepel Lantai')->firstOrFail();
+        $potongRumput = Service::where('service_name', 'Pemotongan Rumput Halaman')->firstOrFail();
+        $pangkasPohon = Service::where('service_name', 'Pemangkasan Pohon & Ranting')->firstOrFail();
+
+        // Tahap 1: pilih 2 jasa di kategori 1 (Bersih-Bersih Rumah)
+        $res1 = $this->withToken($token)
+            ->putJson('/api/mitra/services', ['service_ids' => [$bersihMenyeluruh->id, $sapuPel->id]])
+            ->assertOk();
+        $sel1 = collect($res1->json('data'))->where('selected', true)->pluck('id')->sort()->values()->all();
+        $this->assertSame(
+            collect([$bersihMenyeluruh->id, $sapuPel->id])->sort()->values()->all(),
+            $sel1
+        );
+
+        // Tahap 2: tambah jasa ke-3 di kategori 2 (Pemotongan Rumput)
+        $tiga = collect([$bersihMenyeluruh->id, $sapuPel->id, $potongRumput->id])->sort()->values()->all();
+        $res2 = $this->withToken($token)
+            ->putJson('/api/mitra/services', ['service_ids' => $tiga])
+            ->assertOk();
+        $this->assertSame(
+            $tiga,
+            collect($res2->json('data'))->where('selected', true)->pluck('id')->sort()->values()->all()
+        );
+
+        $get2 = $this->withToken($token)->getJson('/api/mitra/services')->assertOk();
+        $this->assertSame(
+            $tiga,
+            collect($get2->json('data'))->where('selected', true)->pluck('id')->sort()->values()->all()
+        );
+
+        // Tahap 3: tambah jasa ke-4 di kategori 3 (Pemangkasan Pohon)
+        $empat = collect([$bersihMenyeluruh->id, $sapuPel->id, $potongRumput->id, $pangkasPohon->id])->sort()->values()->all();
+        $res3 = $this->withToken($token)
+            ->putJson('/api/mitra/services', ['service_ids' => $empat])
+            ->assertOk();
+        $this->assertSame(
+            $empat,
+            collect($res3->json('data'))->where('selected', true)->pluck('id')->sort()->values()->all()
+        );
+
+        $get3 = $this->withToken($token)->getJson('/api/mitra/services')->assertOk();
+        $this->assertSame(
+            $empat,
+            collect($get3->json('data'))->where('selected', true)->pluck('id')->sort()->values()->all()
+        );
+
+        // Tahap 4: hanya pilih kategori 2 & 3 (item pertama di kategori 1 tidak dipilih)
+        $hanyaKat23 = collect([$potongRumput->id, $pangkasPohon->id])->sort()->values()->all();
+        $this->withToken($token)
+            ->putJson('/api/mitra/services', ['service_ids' => $hanyaKat23])
+            ->assertOk();
+        $get4 = $this->withToken($token)->getJson('/api/mitra/services')->assertOk();
+        $this->assertSame(
+            $hanyaKat23,
+            collect($get4->json('data'))->where('selected', true)->pluck('id')->sort()->values()->all()
+        );
     }
 
     public function test_pilih_jasa_yang_tidak_ada_422(): void

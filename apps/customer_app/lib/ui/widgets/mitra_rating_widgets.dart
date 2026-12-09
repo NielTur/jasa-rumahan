@@ -57,6 +57,7 @@ class MitraAvatar extends StatelessWidget {
         child: hasPhoto
             ? Image.network(
                 cleanUrl,
+                headers: ApiClient.imageHeadersFor(cleanUrl),
                 width: size,
                 height: size,
                 fit: BoxFit.cover,

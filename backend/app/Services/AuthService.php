@@ -6,7 +6,10 @@ use App\Exceptions\ApiException;
 use App\Models\CustomerAddress;
 use App\Models\MitraAvailability;
 use App\Models\MitraProfile;
+use App\Models\Order;
+use App\Models\Rating;
 use App\Models\User;
+use App\Support\PhoneNormalizer;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -42,6 +45,8 @@ class AuthService
                 'postal_code' => $alamat['postal_code'] ?? null,
                 'is_primary' => true,
             ]);
+
+            $this->claimGuestOrders($user);
 
             return [$user, $this->createToken($user)];
         });
@@ -115,11 +120,46 @@ class AuthService
             throw new ApiException('Akun Anda tidak aktif. Hubungi admin.', 403);
         }
 
-        if ($user->role === 'mitra' && $user->mitraProfile) {
+        if ($user->role === 'customer') {
+            $this->claimGuestOrders($user);
+        } elseif ($user->role === 'mitra' && $user->mitraProfile) {
             Cache::put("mitra:online:{$user->mitraProfile->id}", true, now()->addMinutes(60));
         }
 
         return [$user, $this->createToken($user)];
+    }
+
+    // Klaim pesanan tamu (customer_id NULL) yang nomor HP-nya cocok dengan akun customer.
+    // Pesanan yang sudah dimiliki akun lain tidak pernah ditimpa; rating tamu ikut ditautkan.
+    private function claimGuestOrders(User $user): void
+    {
+        if ($user->role !== 'customer') {
+            return;
+        }
+
+        $phone = PhoneNormalizer::normalize($user->phone);
+        if ($phone === null || $phone === '') {
+            return;
+        }
+
+        DB::transaction(function () use ($user, $phone) {
+            $claimedOrderIds = Order::whereNull('customer_id')
+                ->where('customer_phone', $phone)
+                ->pluck('id')
+                ->all();
+
+            if ($claimedOrderIds === []) {
+                return;
+            }
+
+            Order::whereIn('id', $claimedOrderIds)
+                ->whereNull('customer_id')
+                ->update(['customer_id' => $user->id]);
+
+            Rating::whereIn('order_id', $claimedOrderIds)
+                ->whereNull('customer_id')
+                ->update(['customer_id' => $user->id]);
+        });
     }
 
     private function createToken(User $user): string

@@ -125,5 +125,19 @@ void main() {
       );
       expect(adapter.callCount, 1);
     });
+
+    test('imageHeadersFor hanya menambahkan ngrok-skip-browser-warning untuk URL Ngrok', () {
+      expect(
+        ApiClient.imageHeadersFor(
+          'https://bunkbed-grub-flame.ngrok-free.dev/api/service-categories/1/photo',
+        ),
+        equals(const {'ngrok-skip-browser-warning': 'true'}),
+      );
+      expect(
+        ApiClient.imageHeadersFor('http://127.0.0.1:8000/api/service-categories/1/photo'),
+        isNull,
+      );
+      expect(ApiClient.imageHeadersFor(null), isNull);
+    });
   });
 }

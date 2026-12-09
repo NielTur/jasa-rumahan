@@ -235,6 +235,7 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
           ? ServicesPage(
               refreshTick: _tabTicks[1],
               service: widget.servicesService,
+              onServicesChanged: _refreshDashboard,
             )
           : const SizedBox.shrink(),
       _loadedTabs.contains(2)

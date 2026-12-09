@@ -31,6 +31,11 @@ class ApiClient {
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
+          // Lewati halaman peringatan HTML Ngrok gratis (ERR_NGROK_6024) hanya bila memakai domain Ngrok.
+          if (isNgrokUrl(options.baseUrl) || isNgrokUrl(options.uri.toString())) {
+            options.headers['ngrok-skip-browser-warning'] = 'true';
+          }
+
           // Endpoint katalog publik tidak membutuhkan token; hindari header Authorization
           // agar browser (Flutter Web) tidak memicu preflight CORS OPTIONS tambahan.
           if (_isPublicCatalogRead(options)) {
@@ -70,6 +75,21 @@ class ApiClient {
   final Duration _retryBaseDelay;
 
   String get baseUrl => _dio.options.baseUrl;
+
+  /// Mendeteksi URL tunnel Ngrok agar header bypass warning hanya dikirim saat diperlukan.
+  static bool isNgrokUrl(String? url) {
+    if (url == null || url.isEmpty) return false;
+    final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
+    return host.contains('ngrok') || url.toLowerCase().contains('ngrok');
+  }
+
+  /// Header untuk widget `Image.network` agar foto tetap termuat lancar lewat Ngrok gratis.
+  static Map<String, String>? imageHeadersFor(String? url) {
+    if (isNgrokUrl(url)) {
+      return const {'ngrok-skip-browser-warning': 'true'};
+    }
+    return null;
+  }
 
   bool _isPublicCatalogRead(RequestOptions options) {
     if (options.method.toUpperCase() != 'GET') {

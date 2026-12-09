@@ -316,4 +316,19 @@ class CatalogQuoteTest extends TestCase
                 ->value('price')
         );
     }
+
+    public function test_katalog_menghormati_header_reverse_proxy_https_untuk_url_foto(): void
+    {
+        $response = $this->withHeaders([
+            'X-Forwarded-Proto' => 'https',
+            'X-Forwarded-Host' => 'bunkbed-grub-flame.ngrok-free.dev',
+            'X-Forwarded-Port' => '443',
+        ])->getJson('/api/service-categories')->assertOk();
+
+        $firstImageUrl = (string) $response->json('data.0.image_url');
+        $this->assertStringStartsWith(
+            'https://bunkbed-grub-flame.ngrok-free.dev/api/service-categories/',
+            $firstImageUrl
+        );
+    }
 }

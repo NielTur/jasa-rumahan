@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:core/core.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -10,6 +11,7 @@ import '../service/payment_redirect.dart';
 import '../service/payment_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
+import 'midtrans_payment_webview_page.dart';
 import 'order_chat_page.dart';
 import 'order_tracking_page.dart';
 import 'widgets/mitra_rating_widgets.dart';
@@ -110,20 +112,46 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
 
       if (!mounted) return;
 
-      // Buka Midtrans Snap sebagai popup modal di halaman yang sama (tidak pindah tab).
-      final popupResult = await openMidtransPopup(
-        snapToken: checkout.snapToken,
-        clientKey: checkout.clientKey,
-        isProduction: checkout.isProduction,
-        fallbackUrl: checkout.redirectUrl,
-      );
+      if (kIsWeb) {
+        // Pada Web: buka Midtrans Snap sebagai popup modal di halaman yang sama (tidak pindah tab).
+        final popupResult = await openMidtransPopup(
+          snapToken: checkout.snapToken,
+          clientKey: checkout.clientKey,
+          isProduction: checkout.isProduction,
+          fallbackUrl: checkout.redirectUrl,
+        );
 
-      if (!mounted) return;
+        if (!mounted) return;
 
-      if (popupResult == 'success' ||
-          popupResult == 'pending' ||
-          popupResult == 'closed' ||
-          popupResult == 'external') {
+        if (popupResult == 'success' ||
+            popupResult == 'pending' ||
+            popupResult == 'closed' ||
+            popupResult == 'external') {
+          await _paymentService.getStatus(widget.orderCode);
+          await _loadDetail(silent: true);
+        }
+      } else {
+        final redirectUrl = checkout.redirectUrl.trim();
+        if (redirectUrl.isEmpty) {
+          throw const ApiException(
+            message: 'URL pembayaran Midtrans tidak tersedia.',
+          );
+        }
+
+        // Pada Android/iOS: buka pembayaran Midtrans di dalam aplikasi via WebView (F-8).
+        await Navigator.push<bool>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => MidtransPaymentWebViewPage(
+              redirectUrl: redirectUrl,
+              orderCode: widget.orderCode,
+            ),
+          ),
+        );
+
+        if (!mounted) return;
+
+        // Wajib sinkronisasi status pembayaran dari backend segera setelah WebView ditutup (F-8).
         await _paymentService.getStatus(widget.orderCode);
         await _loadDetail(silent: true);
       }
@@ -409,6 +437,7 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
                 child: InteractiveViewer(
                   child: Image.network(
                     photoUrl,
+                    headers: ApiClient.imageHeadersFor(photoUrl),
                     fit: BoxFit.contain,
                     errorBuilder: (_, _, _) => const SizedBox(
                       height: 200,
@@ -530,7 +559,7 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
               orderCode: widget.orderCode,
               order: order,
               actionService: _actionService,
-              guestPhone: order['customer_phone']?.toString(),
+              guestPhone: _customerPhone(order),
               onOrderUpdated: (updated) {
                 setState(() => _order = updated);
                 _syncLivePolling();
@@ -557,8 +586,11 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) =>
-                      OrderTrackingPage(orderCode: widget.orderCode),
+                  builder: (_) => OrderTrackingPage(
+                    orderCode: widget.orderCode,
+                    orderService: widget.orderService,
+                    actionService: widget.actionService,
+                  ),
                 ),
               );
             },
@@ -1516,6 +1548,7 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
                 borderRadius: BorderRadius.circular(14),
                 child: Image.network(
                   photoUrl,
+                  headers: ApiClient.imageHeadersFor(photoUrl),
                   height: 190,
                   width: double.infinity,
                   fit: BoxFit.cover,
@@ -1580,6 +1613,13 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
   Map<String, dynamic> _map(dynamic value) {
     if (value is Map) return Map<String, dynamic>.from(value);
     return {};
+  }
+
+  String? _customerPhone(Map<String, dynamic> order) {
+    final direct = order['customer_phone']?.toString().trim();
+    if (direct != null && direct.isNotEmpty) return direct;
+    final nested = _map(order['customer'])['phone']?.toString().trim();
+    return (nested != null && nested.isNotEmpty) ? nested : null;
   }
 
   String _text(dynamic value) {

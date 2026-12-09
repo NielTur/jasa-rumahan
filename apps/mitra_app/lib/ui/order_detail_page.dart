@@ -702,6 +702,7 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
               borderRadius: BorderRadius.circular(14),
               child: Image.network(
                 report.photoUrl,
+                headers: ApiClient.imageHeadersFor(report.photoUrl),
                 height: 170,
                 width: double.infinity,
                 fit: BoxFit.cover,

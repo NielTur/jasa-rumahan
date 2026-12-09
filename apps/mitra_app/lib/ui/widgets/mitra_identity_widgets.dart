@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:core/core.dart';
 import 'package:flutter/material.dart';
 
 import '../../theme/app_colors.dart';
@@ -61,6 +62,7 @@ class MitraAvatar extends StatelessWidget {
     } else if (hasUrl) {
       content = Image.network(
         trimmedUrl,
+        headers: ApiClient.imageHeadersFor(trimmedUrl),
         width: size,
         height: size,
         fit: BoxFit.cover,

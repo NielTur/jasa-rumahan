@@ -12,6 +12,7 @@ import '../theme/app_theme.dart';
 class ServicesPage extends StatefulWidget {
   final bool isOnboarding;
   final VoidCallback? onOnboardingCompleted;
+  final VoidCallback? onServicesChanged;
   final int refreshTick;
   final MitraServicesService? service;
 
@@ -19,6 +20,7 @@ class ServicesPage extends StatefulWidget {
     super.key,
     this.isOnboarding = false,
     this.onOnboardingCompleted,
+    this.onServicesChanged,
     this.refreshTick = 0,
     this.service,
   });
@@ -121,6 +123,7 @@ class _ServicesPageState extends State<ServicesPage> {
                 .map((item) => item.id),
           );
       });
+      widget.onServicesChanged?.call();
     }
   }
 
@@ -496,9 +499,8 @@ class _MitraCategoryServicesPageState extends State<MitraCategoryServicesPage> {
     setState(() => _isSaving = true);
 
     try {
-      final updatedServices = await _service.updateServices(
-        _workingSelectedIds.toList(),
-      );
+      final payloadIds = _workingSelectedIds.toList()..sort();
+      final updatedServices = await _service.updateServices(payloadIds);
 
       if (!mounted) return;
 

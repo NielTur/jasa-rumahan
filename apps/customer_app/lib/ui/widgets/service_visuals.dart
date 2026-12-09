@@ -1,3 +1,4 @@
+import 'package:core/core.dart';
 import 'package:flutter/material.dart';
 
 import '../../theme/app_colors.dart';
@@ -95,6 +96,7 @@ class AppIllustration extends StatelessWidget {
       child: hasNetworkImage
           ? Image.network(
               networkUrl,
+              headers: ApiClient.imageHeadersFor(networkUrl),
               width: width,
               height: height,
               fit: fit,

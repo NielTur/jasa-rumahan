@@ -1,4 +1,5 @@
 import 'package:core/core.dart';
+import 'package:flutter/foundation.dart';
 
 class PaymentCheckout {
   final String snapToken;
@@ -71,7 +72,27 @@ class PaymentStatus {
 }
 
 class PaymentService {
-  final ApiClient _apiClient = ApiClient.instance;
+  PaymentService({
+    ApiClient? apiClient,
+    @visibleForTesting
+    Future<dynamic> Function(
+      String path, {
+      Map<String, dynamic>? queryParameters,
+    })?
+    getRequest,
+    @visibleForTesting
+    Future<dynamic> Function(String path, {dynamic data})? postRequest,
+  }) : _apiClient = apiClient ?? ApiClient.instance,
+       _getRequest = getRequest,
+       _postRequest = postRequest;
+
+  final ApiClient _apiClient;
+  final Future<dynamic> Function(
+    String path, {
+    Map<String, dynamic>? queryParameters,
+  })?
+  _getRequest;
+  final Future<dynamic> Function(String path, {dynamic data})? _postRequest;
 
   bool get isLocalDevBackend {
     final url = _apiClient.baseUrl.toLowerCase();
@@ -82,20 +103,26 @@ class PaymentService {
 
   // Membuat transaksi Snap Midtrans untuk pesanan yang menunggu pembayaran.
   Future<PaymentCheckout> createCheckout(String orderCode) async {
-    final phone = await _guestPhone(orderCode);
+    final cleanCode = orderCode.trim().toUpperCase();
+    final phone = await _guestPhone(cleanCode);
 
-    final response = await _apiClient.post(
-      '/orders/$orderCode/payments',
-      data: phone == null ? {} : {'phone': phone},
-    );
+    final responseData = _postRequest != null
+        ? await _postRequest(
+            '/orders/$cleanCode/payments',
+            data: phone == null ? {} : {'phone': phone},
+          )
+        : (await _apiClient.post(
+            '/orders/$cleanCode/payments',
+            data: phone == null ? {} : {'phone': phone},
+          )).data;
 
-    if (response.data is! Map) {
+    if (responseData is! Map) {
       throw const ApiException(message: 'Respons pembayaran tidak sesuai.');
     }
 
     try {
       return PaymentCheckout.fromJson(
-        Map<String, dynamic>.from(response.data as Map),
+        Map<String, dynamic>.from(responseData),
       );
     } on FormatException {
       throw const ApiException(message: 'URL pembayaran tidak tersedia.');
@@ -104,56 +131,79 @@ class PaymentService {
 
   // Mengambil status pembayaran terbaru dari backend (termasuk fallback Status API Midtrans).
   Future<PaymentStatus> getStatus(String orderCode) async {
-    final phone = await _guestPhone(orderCode);
+    final cleanCode = orderCode.trim().toUpperCase();
+    final phone = await _guestPhone(cleanCode);
 
-    final response = await _apiClient.get(
-      '/orders/$orderCode/payment',
-      queryParameters: phone == null ? null : {'phone': phone},
-    );
+    final responseData = _getRequest != null
+        ? await _getRequest(
+            '/orders/$cleanCode/payment',
+            queryParameters: phone == null ? null : {'phone': phone},
+          )
+        : (await _apiClient.get(
+            '/orders/$cleanCode/payment',
+            queryParameters: phone == null ? null : {'phone': phone},
+          )).data;
 
-    if (response.data is! Map) {
+    if (responseData is! Map) {
       throw const ApiException(
         message: 'Respons status pembayaran tidak sesuai.',
       );
     }
 
     return PaymentStatus.fromJson(
-      Map<String, dynamic>.from(response.data as Map),
+      Map<String, dynamic>.from(responseData),
     );
   }
 
   // Khusus mode APP_ENV=local (cadangan demo sesuai DECISIONS §4 bila tunnel tidak aktif).
   Future<Map<String, dynamic>> simulatePaidDev(String orderCode) async {
-    final response = await _apiClient.post('/dev/orders/$orderCode/simulate-paid');
-    final body = response.data;
+    final cleanCode = orderCode.trim().toUpperCase();
+    final body = _postRequest != null
+        ? await _postRequest('/dev/orders/$cleanCode/simulate-paid')
+        : (await _apiClient.post('/dev/orders/$cleanCode/simulate-paid')).data;
     if (body is! Map || body['data'] is! Map) {
-      throw const ApiException(message: 'Respons simulasi pembayaran tidak sesuai.');
+      throw const ApiException(
+        message: 'Respons simulasi pembayaran tidak sesuai.',
+      );
     }
     return Map<String, dynamic>.from(body['data'] as Map);
   }
 
-  // Login memakai token; guest memakai nomor HP dari penyimpanan lokal.
+  // Login memakai token; jika pesanan ada di riwayat tamu lokal, nomor HP tetap dikirim
+  // agar pembayaran pesanan tamu beda nomor HP tetap lolos tanpa 404/throttle.
   Future<String?> _guestPhone(String orderCode) async {
     final token = await UserInfo.getToken();
+    final guestPhone = await _findGuestPhone(orderCode);
 
     if (token != null && token.isNotEmpty) {
-      return null;
+      return guestPhone;
     }
 
-    final guestOrders = await UserInfo.getGuestOrders();
-
-    for (final entry in guestOrders) {
-      final code = entry['order_code'] ?? '';
-
-      if (code.toUpperCase() == orderCode.toUpperCase()) {
-        final phone = entry['phone'] ?? '';
-
-        if (phone.isNotEmpty) return phone;
-      }
+    if (guestPhone != null) {
+      return guestPhone;
     }
 
     throw const ApiException(
       message: 'Identitas pesanan guest tidak ditemukan.',
     );
+  }
+
+  Future<String?> _findGuestPhone(String orderCode) async {
+    final normalizedCode = orderCode.trim().toUpperCase();
+    if (normalizedCode.isEmpty) return null;
+
+    final guestOrders = await UserInfo.getGuestOrders();
+
+    for (final entry in guestOrders) {
+      final code = (entry['order_code'] ?? '').trim().toUpperCase();
+
+      if (code == normalizedCode) {
+        final phone = (entry['phone'] ?? '').trim();
+
+        if (phone.isNotEmpty) return phone;
+      }
+    }
+
+    return null;
   }
 }

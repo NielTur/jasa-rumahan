@@ -9,15 +9,20 @@ import 'widgets/service_visuals.dart';
 
 class OrdersPage extends StatefulWidget {
   final int refreshKey;
+  final OrderHistoryService? orderHistoryService;
 
-  const OrdersPage({super.key, this.refreshKey = 0});
+  const OrdersPage({
+    super.key,
+    this.refreshKey = 0,
+    this.orderHistoryService,
+  });
 
   @override
   State<OrdersPage> createState() => _OrdersPageState();
 }
 
 class _OrdersPageState extends State<OrdersPage> {
-  final OrderHistoryService _service = OrderHistoryService();
+  late final OrderHistoryService _service;
 
   List<Map<String, dynamic>> _orders = [];
   bool _isLoading = true;
@@ -27,6 +32,7 @@ class _OrdersPageState extends State<OrdersPage> {
   @override
   void initState() {
     super.initState();
+    _service = widget.orderHistoryService ?? OrderHistoryService();
     _loadOrders();
   }
 
@@ -311,7 +317,10 @@ class _OrdersPageState extends State<OrdersPage> {
                     await Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => OrderDetailPage(orderCode: orderCode),
+                        builder: (_) => OrderDetailPage(
+                          orderCode: orderCode,
+                          orderService: widget.orderHistoryService,
+                        ),
                       ),
                     );
                     if (mounted) {

@@ -147,7 +147,7 @@ class _OrderTrackingPageState extends State<OrderTrackingPage> {
                       orderCode: widget.orderCode,
                       order: order,
                       actionService: _actionService,
-                      guestPhone: order['customer_phone']?.toString(),
+                      guestPhone: _customerPhone(order),
                       margin: EdgeInsets.zero,
                       onOrderUpdated: (updated) {
                         setState(() => _order = updated);
@@ -185,9 +185,7 @@ class _OrderTrackingPageState extends State<OrderTrackingPage> {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
-          const SnackBar(
-            content: Text('Nomor telepon mitra belum tersedia.'),
-          ),
+          const SnackBar(content: Text('Nomor telepon mitra belum tersedia.')),
         );
       return;
     }
@@ -357,6 +355,17 @@ class _OrderTrackingPageState extends State<OrderTrackingPage> {
         ),
       ),
     );
+  }
+
+  String? _customerPhone(Map<String, dynamic> order) {
+    final direct = order['customer_phone']?.toString().trim();
+    if (direct != null && direct.isNotEmpty) return direct;
+    final customer = order['customer'];
+    if (customer is Map) {
+      final nested = customer['phone']?.toString().trim();
+      if (nested != null && nested.isNotEmpty) return nested;
+    }
+    return null;
   }
 
   Widget _buildError() => Center(

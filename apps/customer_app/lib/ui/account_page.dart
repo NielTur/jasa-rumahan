@@ -317,66 +317,48 @@ class _AccountPageState extends State<AccountPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Kartu Identitas Member (persis Mockup 6)
+        // Kartu Identitas Member (bersih: avatar inisial, nama, dan nomor HP)
         Card(
           child: Padding(
             padding: const EdgeInsets.all(18),
-            child: Column(
+            child: Row(
               children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 54,
-                      height: 54,
-                      decoration: BoxDecoration(
-                        color: AppColors.forestDeep,
-                        borderRadius: BorderRadius.circular(14),
+                Container(
+                  width: 54,
+                  height: 54,
+                  decoration: BoxDecoration(
+                    color: AppColors.forestDeep,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    initial,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        profile.fullName,
+                        style: Theme.of(context).textTheme.titleLarge,
                       ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        initial,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
+                      const SizedBox(height: 3),
+                      Text(
+                        profile.phone,
+                        style: AppTheme.mono(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.mutedStone,
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            profile.fullName,
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            profile.phone,
-                            style: AppTheme.mono(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                              color: AppColors.mutedStone,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.tonalIcon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.mintTint.withValues(alpha: 0.75),
-                      foregroundColor: AppColors.forestDeep,
-                      minimumSize: const Size.fromHeight(46),
-                    ),
-                    onPressed: _logout,
-                    icon: const Icon(Icons.logout_rounded, size: 18),
-                    label: const Text('Beralih ke Mode Tamu (Logout)'),
+                    ],
                   ),
                 ),
               ],
@@ -475,6 +457,24 @@ class _AccountPageState extends State<AccountPage> {
           )
         else
           ..._orders.take(6).map(_buildOrderHistoryCard),
+        const SizedBox(height: 24),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.coralDanger,
+              backgroundColor: Colors.white,
+              side: const BorderSide(color: AppColors.coralDanger),
+              minimumSize: const Size.fromHeight(48),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            onPressed: _logout,
+            icon: const Icon(Icons.logout_rounded, size: 18),
+            label: const Text('Keluar dari Akun (Mode Tamu)'),
+          ),
+        ),
       ],
     );
   }
@@ -582,7 +582,10 @@ class _AccountPageState extends State<AccountPage> {
           await Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (_) => OrderDetailPage(orderCode: code),
+              builder: (_) => OrderDetailPage(
+                orderCode: code,
+                orderService: widget.orderHistoryService,
+              ),
             ),
           );
           if (mounted) _loadProfile();

@@ -1,22 +1,49 @@
 import 'package:core/core.dart';
+import 'package:flutter/foundation.dart';
 
 class CustomerChatService {
-  final ApiClient _apiClient = ApiClient.instance;
+  CustomerChatService({
+    ApiClient? apiClient,
+    @visibleForTesting
+    Future<dynamic> Function(
+      String path, {
+      Map<String, dynamic>? queryParameters,
+    })?
+    getRequest,
+    @visibleForTesting
+    Future<dynamic> Function(String path, {dynamic data})? postRequest,
+  }) : _apiClient = apiClient ?? ApiClient.instance,
+       _getRequest = getRequest,
+       _postRequest = postRequest;
+
+  final ApiClient _apiClient;
+  final Future<dynamic> Function(
+    String path, {
+    Map<String, dynamic>? queryParameters,
+  })?
+  _getRequest;
+  final Future<dynamic> Function(String path, {dynamic data})? _postRequest;
 
   Future<OrderChatThread> getMessages(String orderCode) async {
-    final phone = await _guestPhoneOrNull(orderCode);
+    final cleanCode = orderCode.trim().toUpperCase();
+    final phone = await _guestPhoneOrNull(cleanCode);
 
-    final response = await _apiClient.get(
-      '/orders/$orderCode/messages',
-      queryParameters: phone == null ? null : {'phone': phone},
-    );
+    final responseData = _getRequest != null
+        ? await _getRequest(
+            '/orders/$cleanCode/messages',
+            queryParameters: phone == null ? null : {'phone': phone},
+          )
+        : (await _apiClient.get(
+            '/orders/$cleanCode/messages',
+            queryParameters: phone == null ? null : {'phone': phone},
+          )).data;
 
-    if (response.data is! Map) {
+    if (responseData is! Map) {
       throw const ApiException(message: 'Format pesan chat tidak sesuai.');
     }
 
     return OrderChatThread.fromJson(
-      Map<String, dynamic>.from(response.data as Map),
+      Map<String, dynamic>.from(responseData),
     );
   }
 
@@ -24,17 +51,19 @@ class CustomerChatService {
     required String orderCode,
     required String body,
   }) async {
-    final phone = await _guestPhoneOrNull(orderCode);
+    final cleanCode = orderCode.trim().toUpperCase();
+    final phone = await _guestPhoneOrNull(cleanCode);
 
-    final response = await _apiClient.post(
-      '/orders/$orderCode/messages',
-      data: {
-        'body': body.trim(),
-        'phone': ?phone,
-      },
-    );
+    final data = _postRequest != null
+        ? await _postRequest(
+            '/orders/$cleanCode/messages',
+            data: {'body': body.trim(), 'phone': ?phone},
+          )
+        : (await _apiClient.post(
+            '/orders/$cleanCode/messages',
+            data: {'body': body.trim(), 'phone': ?phone},
+          )).data;
 
-    final data = response.data;
     if (data is! Map || data['data'] is! Map) {
       throw const ApiException(message: 'Gagal memproses pesan terkirim.');
     }
@@ -44,23 +73,38 @@ class CustomerChatService {
     );
   }
 
+  /// Saat login, tetap kirim nomor HP lokal bila pesanan tercatat di riwayat tamu
+  /// agar chat pesanan tamu beda nomor HP tidak 404 atau terkena throttle polling.
   Future<String?> _guestPhoneOrNull(String orderCode) async {
     final token = await UserInfo.getToken();
+    final guestPhone = await _findGuestPhone(orderCode);
+
     if (token != null && token.isNotEmpty) {
-      return null;
+      return guestPhone;
     }
 
-    final guestOrders = await UserInfo.getGuestOrders();
-    for (final entry in guestOrders) {
-      final code = entry['order_code'] ?? '';
-      if (code.toUpperCase() == orderCode.toUpperCase()) {
-        final phone = entry['phone'] ?? '';
-        if (phone.isNotEmpty) return phone;
-      }
+    if (guestPhone != null) {
+      return guestPhone;
     }
 
     throw const ApiException(
       message: 'Identitas pesanan tamu tidak ditemukan.',
     );
+  }
+
+  Future<String?> _findGuestPhone(String orderCode) async {
+    final normalizedCode = orderCode.trim().toUpperCase();
+    if (normalizedCode.isEmpty) return null;
+
+    final guestOrders = await UserInfo.getGuestOrders();
+    for (final entry in guestOrders) {
+      final code = (entry['order_code'] ?? '').trim().toUpperCase();
+      if (code == normalizedCode) {
+        final phone = (entry['phone'] ?? '').trim();
+        if (phone.isNotEmpty) return phone;
+      }
+    }
+
+    return null;
   }
 }

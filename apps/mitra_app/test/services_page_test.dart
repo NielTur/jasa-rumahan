@@ -243,4 +243,137 @@ void main() {
       }),
     );
   });
+
+  testWidgets(
+    'Regresi CR-40: menambah jasa ke-3 di Pemotongan Rumput dan ke-4 di Pemangkasan Pohon mengirim seluruh ID lintas kategori dan menyegarkan Layanan Saya (2/5 -> 3/5 -> 4/5)',
+    (WidgetTester tester) async {
+      final crossCategoryItems = <MitraServiceItem>[
+        const MitraServiceItem(
+          id: 1,
+          categoryId: 1,
+          categoryName: 'Bersih-Bersih Rumah',
+          serviceName: 'Bersih Rumah Menyeluruh',
+          description: 'Pembersihan lengkap ruangan',
+          durationMinutes: 120,
+          selected: true,
+        ),
+        const MitraServiceItem(
+          id: 4,
+          categoryId: 1,
+          categoryName: 'Bersih-Bersih Rumah',
+          serviceName: 'Menyapu & Mengepel Lantai',
+          description: 'Penyapuan dan pengepelan lantai',
+          durationMinutes: 120,
+          selected: true,
+        ),
+        const MitraServiceItem(
+          id: 5,
+          categoryId: 1,
+          categoryName: 'Bersih-Bersih Rumah',
+          serviceName: 'Membersihkan Barang & Perabot',
+          description: 'Pembersihan lemari dan perabot',
+          durationMinutes: 120,
+          selected: false,
+        ),
+        const MitraServiceItem(
+          id: 2,
+          categoryId: 2,
+          categoryName: 'Pemotongan Rumput',
+          serviceName: 'Pemotongan Rumput Halaman',
+          description: 'Pemotongan rumput halaman rumah',
+          durationMinutes: 120,
+          selected: false,
+        ),
+        const MitraServiceItem(
+          id: 8,
+          categoryId: 2,
+          categoryName: 'Pemotongan Rumput',
+          serviceName: 'Perapian Taman & Semak Hias',
+          description: 'Perapian semak hias',
+          durationMinutes: 120,
+          selected: false,
+        ),
+        const MitraServiceItem(
+          id: 3,
+          categoryId: 3,
+          categoryName: 'Pemangkasan Pohon',
+          serviceName: 'Pemangkasan Pohon & Ranting',
+          description: 'Pemangkasan dahan pohon',
+          durationMinutes: 120,
+          selected: false,
+        ),
+        const MitraServiceItem(
+          id: 10,
+          categoryId: 3,
+          categoryName: 'Pemangkasan Pohon',
+          serviceName: 'Tebang Rapi & Angkut Ranting',
+          description: 'Pemotongan cabang berlebih',
+          durationMinutes: 120,
+          selected: false,
+        ),
+      ];
+
+      final fakeService = _FakeMitraServicesService(crossCategoryItems);
+      var servicesChangedCount = 0;
+
+      await tester.pumpWidget(
+        _wrapPage(
+          ServicesPage(
+            service: fakeService,
+            onServicesChanged: () => servicesChangedCount++,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Awal: 2 jasa terpilih di Kategori 1 (Bersih-Bersih Rumah)
+      expect(find.text('2 / 5 jasa'), findsOneWidget);
+      expect(find.text('Bersih Rumah Menyeluruh'), findsOneWidget);
+      expect(find.text('Menyapu & Mengepel Lantai'), findsOneWidget);
+
+      // Langkah 1: Buka Kategori 2 (Pemotongan Rumput), pilih jasa ke-3 -> Simpan
+      await tester.ensureVisible(find.text('2. Pemotongan Rumput'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('2. Pemotongan Rumput'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Pemotongan Rumput Halaman'));
+      await tester.pump();
+      expect(find.text('Total 3 / 5 jasa'), findsOneWidget);
+
+      await tester.tap(find.text('Simpan Pilihan Layanan'));
+      await tester.pumpAndSettle();
+
+      expect(fakeService.updateCalls, hasLength(1));
+      expect(fakeService.updateCalls[0], equals([1, 2, 4]));
+      expect(servicesChangedCount, 1);
+      expect(find.text('Pilihan layanan berhasil disimpan.'), findsOneWidget);
+      expect(find.text('3 / 5 jasa'), findsOneWidget);
+      expect(find.text('Pemotongan Rumput Halaman'), findsOneWidget);
+      expect(find.text('Bersih Rumah Menyeluruh'), findsOneWidget);
+      expect(find.text('Menyapu & Mengepel Lantai'), findsOneWidget);
+
+      // Langkah 2: Buka Kategori 3 (Pemangkasan Pohon), pilih jasa ke-4 -> Simpan
+      await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('3. Pemangkasan Pohon'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Pemangkasan Pohon & Ranting'));
+      await tester.pump();
+      expect(find.text('Total 4 / 5 jasa'), findsOneWidget);
+
+      await tester.tap(find.text('Simpan Pilihan Layanan'));
+      await tester.pumpAndSettle();
+
+      expect(fakeService.updateCalls, hasLength(2));
+      expect(fakeService.updateCalls[1], equals([1, 2, 3, 4]));
+      expect(servicesChangedCount, 2);
+      expect(find.text('4 / 5 jasa'), findsOneWidget);
+      expect(find.text('Pemangkasan Pohon & Ranting'), findsOneWidget);
+      expect(find.text('Pemotongan Rumput Halaman'), findsOneWidget);
+      expect(find.text('Bersih Rumah Menyeluruh'), findsOneWidget);
+      expect(find.text('Menyapu & Mengepel Lantai'), findsOneWidget);
+    },
+  );
 }

@@ -46,15 +46,22 @@ class MitraSetupService
         $aktif = $mitra->services()
             ->wherePivot('status', 'active')
             ->pluck('services.id')
+            ->map(fn($id) => (int) $id)
             ->all();
 
-        // CR-16 & CR-20: hanya jasa yang boleh dipesan beserta nama kategorinya
-        return Service::with('category')
+        // CR-16, CR-20, CR-40: pakai foreach (bukan Collection::each(fn() => $s->selected = ...))
+        // karena Collection::each() berhenti jika callback mengembalikan false pada jasa pertama yang tidak dipilih.
+        $services = Service::with('category')
             ->bookable()
             ->orderBy('category_id')
             ->orderBy('id')
-            ->get()
-            ->each(fn($s) => $s->selected = in_array($s->id, $aktif));
+            ->get();
+
+        foreach ($services as $service) {
+            $service->selected = in_array((int) $service->id, $aktif, true);
+        }
+
+        return $services;
     }
 
     // Sinkronisasi jasa: yang dipilih jadi active, yang dilepas jadi inactive (tidak dihapus,
